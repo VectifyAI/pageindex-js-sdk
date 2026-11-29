@@ -28,12 +28,12 @@ function replies(...answers: unknown[]) {
 }
 
 describe("PageClassifyClient.classify", () => {
-  it("sends a file with its job and waits for each page's class", async () => {
+  it("sends a file with its job and waits for each page's type", async () => {
     const done = {
       id: "cls_1",
       status: "completed",
       doc_id: "pi-1",
-      pages: [{ page: 3, class: null, confidence: 0.88 }],
+      pages: [{ page: 3, type: null, confidence: 0.88 }],
       failed_pages: [],
     };
     const sent = replies(
@@ -60,7 +60,7 @@ describe("PageClassifyClient.classify", () => {
     const { configuration, ...form } = sent[1]?.form ?? {};
     expect(form).toEqual({ collection_id: "c-9" });
     expect(JSON.parse(configuration ?? "")).toEqual({
-      classes: [
+      types: [
         { name: "invoice", description: "A bill asking for payment" },
         { name: "receipt" },
       ],
@@ -74,7 +74,7 @@ describe("PageClassifyClient.classify", () => {
       id: "cls_2",
       status: "completed",
       doc_id: "pi-1",
-      class: "invoice",
+      type: "invoice",
       confidence: 0.96,
     };
     const notReady = [
@@ -100,7 +100,7 @@ describe("PageClassifyClient.classify", () => {
     expect(sent[3]?.form?.doc_id).toBe("pi-1");
     expect(sent[3]?.file).toBeUndefined();
     expect(JSON.parse(sent[3]?.form?.configuration ?? "")).toEqual({
-      classes: [{ name: "invoice" }, { name: "receipt" }],
+      types: [{ name: "invoice" }, { name: "receipt" }],
       granularity: "document",
     });
 
@@ -152,11 +152,11 @@ describe("PageClassifyClient.classify", () => {
     expect(error.details).toEqual({ job: failed });
   });
 
-  it("takes one name as one class", async () => {
+  it("takes one name as one type", async () => {
     const sent = replies({ id: "cls_5", status: "pending", doc_id: "pi-1" });
 
     await client().classify("pi-1", "invoice", { wait: false });
-    expect(JSON.parse(sent[0]?.form?.configuration ?? "").classes).toEqual([
+    expect(JSON.parse(sent[0]?.form?.configuration ?? "").types).toEqual([
       { name: "invoice" },
     ]);
   });
@@ -166,7 +166,7 @@ describe("PageClassifyClient.classify", () => {
       id: "cls_6",
       status: "completed",
       doc_id: "pi-1",
-      class: "invoice",
+      type: "invoice",
       confidence: 0.95,
       failed_pages: [1, 2],
     };

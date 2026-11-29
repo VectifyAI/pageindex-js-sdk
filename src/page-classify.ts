@@ -1,8 +1,8 @@
 import type {
-  ClassifyClass,
   ClassifyConfiguration,
   ClassifyGranularity,
   ClassifyJob,
+  ClassifyType,
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
@@ -17,18 +17,18 @@ const DEFAULT_TIMEOUT = 1_800_000;
 const POLL_INTERVAL = 1000;
 
 /**
- * The classes, by name: `{ name: description }` (a description may be
+ * The types, by name: `{ name: description }` (a description may be
  * `null`), a list of names or of `{ name, description }`, or one name.
  */
-export type ClassifyClasses =
+export type ClassifyTypes =
   | string
   | Record<string, string | null | undefined>
-  | Array<string | ClassifyClass>;
+  | Array<string | ClassifyType>;
 
 export interface PageClassifyOptions {
   /**
-   * `"document"` (default): one class for the document, from its first 5
-   * pages unless `pages` names others. `"page"`: a class for each page, every
+   * `"document"` (default): one type for the document, from its first 5
+   * pages unless `pages` names others. `"page"`: a type for each page, every
    * page unless `pages` names fewer.
    */
   granularity?: ClassifyGranularity;
@@ -64,8 +64,8 @@ export interface WaitClassifyOptions {
 }
 
 /**
- * Page Classify over your PageIndex cloud documents: the class of a PDF, or
- * of each of its pages, among the classes you name.
+ * Page Classify over your PageIndex cloud documents: the type of a PDF, or
+ * of each of its pages, among the types you name.
  *
  * ```ts
  * const client = new PageClassifyClient(); // reads PAGEINDEX_API_KEY
@@ -73,7 +73,7 @@ export interface WaitClassifyOptions {
  *   invoice: "A bill asking for payment",
  *   receipt: "Proof of a purchase already paid",
  * });
- * job.class; // "invoice"
+ * job.type; // "invoice"
  * ```
  *
  * A file is uploaded to the "Page Classify" collection, with no outline index
@@ -91,7 +91,7 @@ export class PageClassifyClient {
   }
 
   /**
-   * Classifies a PDF, or each of its pages, among `classes`.
+   * Classifies a PDF, or each of its pages, among `types`.
    *
    * @param document The `doc_id` of an uploaded document; one still
    *   processing is waited for first, and with `wait: false` rejects with HTTP
@@ -101,19 +101,19 @@ export class PageClassifyClient {
    *   not charged, and leaves a file it uploaded as a failed document, with its
    *   name and file but no pages, until you delete it. Uploading the same file
    *   again uses the stored document.
-   * @param classes 1 to 50 classes: `{ name: description }`, a list of names,
+   * @param types 1 to 50 types: `{ name: description }`, a list of names,
    *   or one name. Names and descriptions hold 8,000 characters, all told.
-   * @returns The job. Once completed it has `class` and `confidence`
-   *   (`"document"`), or `pages` (`"page"`); a class is `null` for a document
-   *   or page of none of the classes.
+   * @returns The job. Once completed it has `type` and `confidence`
+   *   (`"document"`), or `pages` (`"page"`); a type is `null` for a document
+   *   or page of none of the types.
    */
   async classify(
     document: string | FileInput,
-    classes: ClassifyClasses,
+    types: ClassifyTypes,
     options: PageClassifyOptions = {},
   ): Promise<ClassifyJob> {
     const api = this.documents.api;
-    const configuration = configurationOf(classes, options);
+    const configuration = configurationOf(types, options);
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
     const remaining = () => Math.max(0, deadline - Date.now());
@@ -285,7 +285,7 @@ export class PageClassifyClient {
         { job: current },
       );
     }
-    // Completed with pages it could not read: its class, or its pages, leave them out.
+    // Completed with pages it could not read: its type, or its pages, leave them out.
     if (current.failed_pages?.length) {
       throw new PageIndexError(
         `Classify job ${current.id} has pages it could not read: ${current.failed_pages.join(", ")}. Its result leaves them out: read it with getClassify(jobId).`,
@@ -298,18 +298,18 @@ export class PageClassifyClient {
 }
 
 function configurationOf(
-  classes: ClassifyClasses,
+  types: ClassifyTypes,
   options: PageClassifyOptions,
 ): ClassifyConfiguration {
-  // One name is one class: a string is not spread into its letters.
-  const listed = typeof classes === "string" ? [classes] : classes;
+  // One name is one type: a string is not spread into its letters.
+  const listed = typeof types === "string" ? [types] : types;
   const named = Array.isArray(listed)
     ? listed.map((c) => (typeof c === "string" ? { name: c } : c))
     : Object.entries(listed).map(([name, description]) =>
         description ? { name, description } : { name },
       );
   const configuration: ClassifyConfiguration = {
-    classes: named,
+    types: named,
     granularity: options.granularity ?? "document",
   };
   if (options.pages !== undefined) {

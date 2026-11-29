@@ -397,20 +397,20 @@ export interface DeleteExtractResponse {
   deleted: true;
 }
 
-export interface ClassifyClass {
+export interface ClassifyType {
   name: string;
-  /** What the class is, where its name alone may not be enough. */
+  /** What the type is, where its name alone may not be enough. */
   description?: string;
 }
 
 /**
- * `"document"`: one class for the document. `"page"`: a class for each page.
+ * `"document"`: one type for the document. `"page"`: a type for each page.
  */
 export type ClassifyGranularity = "document" | "page";
 
 export interface ClassifyConfiguration {
   /** 1 to 50; names and descriptions hold 8,000 characters, all told. */
-  classes: ClassifyClass[];
+  types: ClassifyType[];
   granularity?: ClassifyGranularity;
   /**
    * E.g. `"3-9"`. By default, `"document"` reads the first 5 pages and
@@ -423,9 +423,9 @@ export type ClassifyJobStatus = "pending" | "running" | "completed" | "failed";
 
 export interface ClassifiedPage {
   page: number;
-  /** `null`: none of the classes. */
-  class: string | null;
-  /** How sure the class is, 0 to 1. */
+  /** `null`: none of the types. */
+  type: string | null;
+  /** How sure the type is, 0 to 1. */
   confidence: number;
 }
 
@@ -436,9 +436,9 @@ export interface ClassifyJob {
   configuration: ClassifyConfiguration;
   created_at: string;
   updated_at: string;
-  /** Present once completed, for `"document"`; `null`: none of the classes. */
-  class?: string | null;
-  /** Present once completed, for `"document"`: how sure the class is, 0 to 1. */
+  /** Present once completed, for `"document"`; `null`: none of the types. */
+  type?: string | null;
+  /** Present once completed, for `"document"`: how sure the type is, 0 to 1. */
   confidence?: number;
   /** Present once completed, for `"page"`. */
   pages?: ClassifiedPage[];

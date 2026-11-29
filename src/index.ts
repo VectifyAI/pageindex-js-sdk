@@ -25,7 +25,7 @@ export {
   PageClassifyClient,
 } from "./page-classify.js";
 export type {
-  ClassifyClasses,
+  ClassifyTypes,
   PageClassifyOptions,
   WaitClassifyOptions,
 } from "./page-classify.js";

@@ -158,30 +158,30 @@ With `citeSources`, `extract_metadata.field_metadata` gives the page of each lis
 
 ## Page Classify (`PageClassifyClient`)
 
-`PageClassifyClient` gives the class of a PDF, or of each of its pages, among the classes you name. It has the same methods as the Python SDK's `PageClassifyClient`.
+`PageClassifyClient` gives the type of a PDF, or of each of its pages, among the types you name. It has the same methods as the Python SDK's `PageClassifyClient`.
 
 ```typescript
 import { PageClassifyClient } from '@pageindex/sdk';
 
 const classify = new PageClassifyClient(); // Reads PAGEINDEX_API_KEY
 
-const classes = {
+const types = {
   invoice: 'A bill asking for payment',
   receipt: 'Proof of a purchase already paid',
   bank_statement: "A bank's statement of an account's transactions",
   utility_bill: null, // the name alone is clear enough
 };
 
-// One class for the document: it is uploaded to the "Page Classify" collection with the job
-const job = await classify.classify({ path: './scan.pdf' }, classes);
-console.log(job.class, job.confidence); // invoice 0.96
+// One type for the document: it is uploaded to the "Page Classify" collection with the job
+const job = await classify.classify({ path: './scan.pdf' }, types);
+console.log(job.type, job.confidence); // invoice 0.96
 
-// A class for each page of an uploaded document
-const pages = await classify.classify('doc-id', classes, { granularity: 'page' });
-for (const p of pages.pages ?? []) console.log(p.page, p.class, p.confidence);
+// A type for each page of an uploaded document
+const pages = await classify.classify('doc-id', types, { granularity: 'page' });
+for (const p of pages.pages ?? []) console.log(p.page, p.type, p.confidence);
 ```
 
-A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. Classes are `{ name: description }` or a list of names. A document or page that is none of them gets the class `null`.
+A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }` or a list of names. A document or page that is none of them gets the type `null`.
 
 A document is classified on its first 5 pages, and `"page"` reads every page, unless `pages` names others, such as `pages: [2, 6]`. Classifying costs $0.001 a page read, charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
 
