@@ -1,3 +1,20 @@
+# [0.14.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.13.0...v0.14.0) (2026-11-30)
+
+
+### Bug Fixes
+
+* PageClassifyClient takes one name as one class, and classify() and waitClassify() reject a job with pages it could not read ([472d27e](https://github.com/VectifyAI/pageindex-js-sdk/commit/472d27e4fa873a7edbef2abdc57f3cbb46e7e751))
+* PageClassifyClient.classify() with wait: false rejects a file still processing with its 409, and refuses empty or invalid types and pages before any request ([67dc46f](https://github.com/VectifyAI/pageindex-js-sdk/commit/67dc46f02fc09c75940f38f4c6505b3d138908dd))
+* PageSplitClient.split() with wait: false rejects a file still processing with its 409, and refuses more than 100 types, an unnamed type or types that are not types before any request ([611dccf](https://github.com/VectifyAI/pageindex-js-sdk/commit/611dccf98af592aa977a96a3f697bbebf9ce83ea))
+
+
+### Features
+
+* **api:** buildOutline(docId, outlineStructure) builds a flat or hierarchical outline, getOutline(docId) reads it, waitOutline(docId) waits for it, and submitDocument() takes outlineStructure ([#13](https://github.com/VectifyAI/pageindex-js-sdk/issues/13)) ([69bc8f6](https://github.com/VectifyAI/pageindex-js-sdk/commit/69bc8f6932f543c639d600a413d3e4ce963b6e0b))
+* PageClassifyClient classifies a PDF, or each of its pages, among the classes you name ([169210e](https://github.com/VectifyAI/pageindex-js-sdk/commit/169210e221dd6ca9dd059d135ed0d592d039850f))
+* PageClassifyClient.classify() takes the `types` to choose among and a job answers `type`, as compute names them ([4c5e8f8](https://github.com/VectifyAI/pageindex-js-sdk/commit/4c5e8f8d4e1e395da7395600ead7d5ec456e5407)), closes [VectifyAI/pageindex-compute#1014](https://github.com/VectifyAI/pageindex-compute/issues/1014)
+* PageSplitClient splits a PDF that bundles several documents into those documents, each with its pages and its type among the types you name ([a31432a](https://github.com/VectifyAI/pageindex-js-sdk/commit/a31432a281d3fd08e48a503b02b7b11f91ad666d))
+
 # [0.13.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.12.1...v0.13.0) (2026-11-27)
 
 
