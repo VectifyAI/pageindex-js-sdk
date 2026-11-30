@@ -398,6 +398,12 @@ export class PageIndexApi {
    * `details.detail.doc_id` names its document.
    */
   async createClassify(options: CreateClassifyOptions): Promise<ClassifyJob> {
+    if ((options.docId === undefined) === (options.file === undefined)) {
+      throw new PageIndexError(
+        "createClassify takes docId or file, not both or neither.",
+        "INVALID_INPUT",
+      );
+    }
     const formData = new FormData();
     formData.append("configuration", JSON.stringify(options.configuration));
     if (options.docId !== undefined) {

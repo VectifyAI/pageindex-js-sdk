@@ -133,6 +133,36 @@ describe("PageClassifyClient.classify", () => {
     expect(sent[3]?.file).toBeUndefined();
   });
 
+  it("rejects with the 409 for a file sent again while it processes, without waiting", async () => {
+    const sent = replies(collections, [
+      409,
+      { detail: { message: "Still processing.", doc_id: "pi-7" } },
+    ]);
+
+    const error = await client()
+      .classify(pdf, ["invoice"], { wait: false })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.statusCode).toBe(409);
+    expect(error.details?.detail?.doc_id).toBe("pi-7");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("keeps the wait's error when the stored document's status cannot be read", async () => {
+    replies(
+      collections,
+      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
+      [403, { detail: "Waiting was refused." }],
+      [403, { detail: "Reading was refused." }],
+    );
+
+    const error = await client()
+      .classify(pdf, ["invoice"])
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.message).toContain("Waiting was refused.");
+  });
+
   it("rejects with the job when it fails", async () => {
     const failed = {
       id: "cls_4",
@@ -192,6 +222,53 @@ describe("PageClassifyClient.classify", () => {
       .classify("scan.pdf", ["invoice"])
       .catch((e) => e);
     expect(error.code).toBe("INVALID_INPUT");
+    expect(sent).toHaveLength(0);
+  });
+
+  it.each([
+    ["no types", {}],
+    ["an empty list", []],
+    ["null", null],
+    ["an empty name", ""],
+    ["51 types", Array.from({ length: 51 }, (_, i) => `t${i}`)],
+  ])("refuses %s as types before any request", async (_, types) => {
+    const sent = replies();
+    const error = await client()
+      // biome-ignore lint/suspicious/noExplicitAny: invalid input on purpose
+      .classify("pi-1", types as any)
+      .catch((e) => e);
+    expect(error.code).toBe("INVALID_INPUT");
+    expect(sent).toHaveLength(0);
+  });
+
+  it.each([
+    ["an empty string", ""],
+    ["page 0", 0],
+    ["a fraction", 1.5],
+    ["a reversed range", [9, 3]],
+  ])("refuses %s as pages before any request", async (_, pages) => {
+    const sent = replies();
+    const error = await client()
+      // biome-ignore lint/suspicious/noExplicitAny: invalid input on purpose
+      .classify("pi-1", ["invoice"], { pages: pages as any })
+      .catch((e) => e);
+    expect(error.code).toBe("INVALID_INPUT");
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("PageIndexApi.createClassify", () => {
+  it("takes docId or file, not both or neither", async () => {
+    const sent = replies();
+    const api = client().documents.api;
+    const configuration = { types: [{ name: "invoice" }] };
+    for (const options of [
+      { configuration },
+      { configuration, docId: "pi-1", file: new Blob([pdf]) },
+    ]) {
+      const error = await api.createClassify(options).catch((e) => e);
+      expect(error.code).toBe("INVALID_INPUT");
+    }
     expect(sent).toHaveLength(0);
   });
 });
