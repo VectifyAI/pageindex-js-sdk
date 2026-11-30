@@ -3,16 +3,16 @@ import { type ApiKeyEnv, resolveApiKey } from "./env.js";
 import { PageIndexError } from "./errors.js";
 
 /**
- * How a Page Search, Page Extract or Page Classify client reaches PageIndex:
- * with an API key, or through a `PageIndexClient` you already have.
+ * How a Page Search, Page Extract, Page Classify or Page Split client reaches
+ * PageIndex: with an API key, or through a `PageIndexClient` you already have.
  */
 export type ProductClientConfig =
   | {
       /**
        * Defaults to the `PAGEINDEX_API_KEY` environment variable, then to the
        * product's own key variable, then to the other product's. Page Classify
-       * has no key variable of its own: it reads `PAGEINDEX_SEARCH_API_KEY`,
-       * then `PAGEINDEX_EXTRACT_API_KEY`.
+       * and Page Split have no key variable of their own: they read
+       * `PAGEINDEX_SEARCH_API_KEY`, then `PAGEINDEX_EXTRACT_API_KEY`.
        */
       apiKey?: string;
       apiUrl?: string;

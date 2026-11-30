@@ -1,6 +1,6 @@
 # @pageindex/sdk
 
-TypeScript SDK for [PageIndex](https://pageindex.ai). Upload documents, retrieve tree structures, and chat with your PDFs. Find the pages that answer a question (Page Search), extract JSON from a PDF (Page Extract), and name what a PDF or each of its pages is (Page Classify).
+TypeScript SDK for [PageIndex](https://pageindex.ai). Upload documents, retrieve tree structures, and chat with your PDFs. Find the pages that answer a question (Page Search), extract JSON from a PDF (Page Extract), name what a PDF or each of its pages is (Page Classify), and split a PDF that bundles several documents into those documents (Page Split).
 
 Get your API Key at [developer.pageindex.ai](https://developer.pageindex.ai/api-keys). Full docs at [pageindex.ai/docs](https://pageindex.ai/docs).
 
@@ -82,6 +82,8 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `deleteExtract(jobId)`                     | Delete an extract job                           |
 | `createClassify(options)`                  | Start a classify job on a document or a file    |
 | `getClassify(jobId)`                       | Get a classify job and its result               |
+| `createSplit(options)`                     | Start a split job on a document or a file       |
+| `getSplit(jobId)`                          | Get a split job and its documents               |
 | `chatCompletions(params)`                  | Chat with documents (streaming & non-streaming) |
 
 `submitDocument` takes `{ outlineStructure: "hierarchical" }` to build an outline whose headings are nested, each with its level, in place of the flat one; `waitOutline(docId, "hierarchical")` waits until it is built. It takes `{ index: false }` to store the pages and build no outline. Such an upload costs less. `buildOutline()` builds the outline later. With `index: false`, `extract` starts an extract job on the uploaded PDF, and the upload is not charged on its own.
@@ -188,6 +190,35 @@ A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. T
 A document is classified on its first 5 pages, and `"page"` reads every page, unless `pages` names others, such as `pages: [2, 6]`. Classifying costs $0.001 a page read, charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
 
 `classify()` waits up to `timeout`, 30 minutes by default; a job usually takes seconds. If it fails, could not read some of its pages (listed in the job's `failed_pages` and left out of its result), or does not end in time, `classify()` rejects with a `PageIndexError` whose `details.job` holds the job. With `wait: false` it resolves with the job pending: `waitClassify(jobId)` or `getClassify(jobId)` reads it later.
+
+## Page Split (`PageSplitClient`)
+
+`PageSplitClient` splits a PDF that bundles several documents into those documents, each with its pages and its type among the types you name. It has the same methods as the Python SDK's `PageSplitClient`.
+
+```typescript
+import { PageSplitClient } from '@pageindex/sdk';
+
+const split = new PageSplitClient(); // Reads PAGEINDEX_API_KEY
+
+// It is uploaded to the "Page Split" collection with the job
+const job = await split.split(
+  { path: './returns.pdf' },
+  [
+    { name: 'Form 1040', description: 'An individual return' },
+    { name: 'Schedule K-1', description: "A partner's share", identifier_key: 'the partner the K-1 is for' },
+  ],
+  { rules: "Keep each state's forms with its return." },
+);
+for (const d of job.documents ?? []) console.log(d.start_page, d.end_page, d.type, d.identifier);
+// 1 3 Form 1040 undefined
+// 4 5 Schedule K-1 ABC Partners LP
+```
+
+A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }`, a list of names, or a list of `{ name, description, identifier_key }`; they are optional. A document none of them fits gets the type `null`. `identifier_key` says what tells two documents of a type apart: two with different identifiers are always split, and each answers its `identifier`. `rules` says how you want your documents split, in your words.
+
+Every page is read. Splitting costs $0.005 a page ($5 for 1,000 pages), charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
+
+`split()` waits up to `timeout`, one hour by default; 1,000 scanned pages take about 9 minutes. If it fails or does not end in time, `split()` rejects with a `PageIndexError` whose `details.job` holds the job. With `wait: false` it resolves with the job pending: `waitSplit(jobId)` or `getSplit(jobId)` reads it later.
 
 ## Chat API
 
@@ -318,7 +349,7 @@ See [docs/migrating-from-pageindex-search.md](./docs/migrating-from-pageindex-se
 
 ## Links
 
-- [Docs](https://pageindex.ai/docs) · [Page Search](https://pageindex.ai/docs/search/quick-start) · [Page Extract](https://pageindex.ai/docs/extract/quick-start) · [Page Classify](https://pageindex.ai/docs/classify/quick-start) · [MCP](https://pageindex.ai/docs/api-reference/chat) · [REST API](https://pageindex.ai/docs/api-reference) · [Python SDK](https://github.com/VectifyAI/PageIndex)
+- [Docs](https://pageindex.ai/docs) · [Page Search](https://pageindex.ai/docs/search/quick-start) · [Page Extract](https://pageindex.ai/docs/extract/quick-start) · [Page Classify](https://pageindex.ai/docs/classify/quick-start) · [Page Split](https://pageindex.ai/docs/split/quick-start) · [MCP](https://pageindex.ai/docs/api-reference/chat) · [REST API](https://pageindex.ai/docs/api-reference) · [Python SDK](https://github.com/VectifyAI/PageIndex)
 - [Discord](https://discord.gg/VuXuf29EUj) · [GitHub](https://github.com/VectifyAI/pageindex-js-sdk)
 
 ## License

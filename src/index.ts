@@ -29,5 +29,11 @@ export type {
   PageClassifyOptions,
   WaitClassifyOptions,
 } from "./page-classify.js";
+export { PAGE_SPLIT_COLLECTION, PageSplitClient } from "./page-split.js";
+export type {
+  PageSplitOptions,
+  SplitTypes,
+  WaitSplitOptions,
+} from "./page-split.js";
 export type { ProductClientConfig } from "./product-client.js";
 export type { FileInput } from "./internal.js";

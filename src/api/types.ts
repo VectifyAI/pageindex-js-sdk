@@ -501,3 +501,66 @@ export interface CreateClassifyOptions {
   folderId?: string;
   signal?: AbortSignal;
 }
+
+export interface SplitType {
+  name: string;
+  /** What the type is, where its name alone may not be enough. */
+  description?: string;
+  /**
+   * What tells two documents of this type apart, e.g. `"the partner the K-1
+   * is for"`: two with different identifiers are split, and each document
+   * answers its `identifier`.
+   */
+  identifier_key?: string;
+}
+
+export interface SplitConfiguration {
+  /**
+   * Up to 100. Without types, every document's type is `null`. The types and
+   * `rules` hold 50,000 characters, all told.
+   */
+  types?: SplitType[];
+  /** How you want your documents split, in your words. */
+  rules?: string;
+}
+
+export type SplitJobStatus = "pending" | "running" | "completed" | "failed";
+
+export interface SplitDocument {
+  start_page: number;
+  end_page: number;
+  /** `null`: none of the types fits it, or no types were given. */
+  type: string | null;
+  /** For a type with an `identifier_key`; left out when none is read. */
+  identifier?: string;
+}
+
+export interface SplitJob {
+  id: string;
+  status: SplitJobStatus;
+  doc_id: string;
+  configuration: SplitConfiguration;
+  created_at: string;
+  updated_at: string;
+  /** Present once completed: every page, in page order. */
+  documents?: SplitDocument[];
+  /** Present once completed. */
+  usage?: { pages: number; credits: number };
+  /** Present once failed. */
+  error_message?: string;
+  /** Present once completed or failed. */
+  finished_at?: string;
+}
+
+export interface CreateSplitOptions {
+  configuration: SplitConfiguration;
+  /** An uploaded document whose pages are ready; or a `file` to upload. */
+  docId?: string;
+  /** A PDF, kept as a document of yours with the job. */
+  file?: Blob;
+  fileName?: string;
+  /** Where a file is kept. */
+  collectionId?: string;
+  folderId?: string;
+  signal?: AbortSignal;
+}

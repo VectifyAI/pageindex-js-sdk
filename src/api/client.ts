@@ -13,6 +13,7 @@ import type {
   CreateExtractOptions,
   CreateFolderOptions,
   CreateFolderResponse,
+  CreateSplitOptions,
   DeleteCollectionResponse,
   DeleteDocumentResponse,
   DeleteExtractResponse,
@@ -33,6 +34,7 @@ import type {
   SearchDocumentsResponse,
   SearchPagesOptions,
   SearchPagesResponse,
+  SplitJob,
   SubmitDocumentOptions,
   SubmitDocumentResponse,
   WaitDocumentOptions,
@@ -553,6 +555,50 @@ export class PageIndexApi {
       `/classify/${encodeURIComponent(jobId)}/`,
       { signal },
     );
+  }
+
+  /**
+   * Starts a split job on an uploaded document (`docId`), or on a PDF sent
+   * with it (`file`), which is kept as a document. A document still
+   * processing is refused with HTTP 409; for a file stored already, the 409's
+   * `details.detail.doc_id` names its document.
+   */
+  async createSplit(options: CreateSplitOptions): Promise<SplitJob> {
+    if ((options.docId === undefined) === (options.file === undefined)) {
+      throw new PageIndexError(
+        "createSplit takes docId or file, not both or neither.",
+        "INVALID_INPUT",
+      );
+    }
+    const formData = new FormData();
+    formData.append("configuration", JSON.stringify(options.configuration));
+    if (options.docId !== undefined) {
+      formData.append("doc_id", options.docId);
+    }
+    if (options.file !== undefined) {
+      formData.append("file", options.file, options.fileName ?? "document.pdf");
+      const folderId =
+        options.folderId ??
+        (options.collectionId === undefined ? this.folderScope : undefined);
+      if (folderId) {
+        formData.append("folder_id", folderId);
+      }
+      if (options.collectionId !== undefined) {
+        formData.append("collection_id", options.collectionId);
+      }
+    }
+    return this.request<SplitJob>("/split/", {
+      method: "POST",
+      body: formData,
+      signal: options.signal,
+    });
+  }
+
+  /** A split job, with its documents once it is completed. */
+  async getSplit(jobId: string, signal?: AbortSignal): Promise<SplitJob> {
+    return this.request<SplitJob>(`/split/${encodeURIComponent(jobId)}/`, {
+      signal,
+    });
   }
 
   async chatCompletions(
