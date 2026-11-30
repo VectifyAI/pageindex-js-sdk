@@ -166,10 +166,13 @@ export class PageExtractClient {
           // was deleted: the file is uploaded again.
           const again =
             !last &&
-            error instanceof PageIndexError &&
-            (error.statusCode === 404 ||
-              (await api.getDocument(stored.doc_id, options.signal)).status ===
-                "failed");
+            (await failedOrDeleted(
+              api,
+              stored.doc_id,
+              error,
+              deadline,
+              options.signal,
+            ));
           if (!again) throw error;
         }
       }
@@ -406,6 +409,29 @@ function configurationOf(
   if (options.citeSources) configuration.cite_sources = true;
   if (options.systemPrompt) configuration.system_prompt = options.systemPrompt;
   return configuration;
+}
+
+/**
+ * Whether a stored document that could not be waited for failed or was
+ * deleted meanwhile, so its file can be sent again. Unsure (out of time, or its
+ * status unreadable) is no: the caller then rethrows the error that waiting
+ * gave.
+ */
+export async function failedOrDeleted(
+  api: PageIndexApi,
+  docId: string,
+  error: unknown,
+  deadline: number,
+  signal?: AbortSignal,
+): Promise<boolean> {
+  if (!(error instanceof PageIndexError) || signal?.aborted) return false;
+  if (error.statusCode === 404) return true;
+  if (Date.now() >= deadline) return false;
+  try {
+    return (await api.getDocument(docId, signal)).status === "failed";
+  } catch {
+    return false;
+  }
 }
 
 /**

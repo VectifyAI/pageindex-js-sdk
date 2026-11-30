@@ -2,7 +2,11 @@ import type { SplitConfiguration, SplitJob, SplitType } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
 import { type FileInput, readFileInput, sleep } from "./internal.js";
-import { collectionIdOf, storedDocumentOf } from "./page-extract.js";
+import {
+  collectionIdOf,
+  failedOrDeleted,
+  storedDocumentOf,
+} from "./page-extract.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
 /** The collection that files given to `split()` are uploaded to by default. */
@@ -93,8 +97,8 @@ export class PageSplitClient {
    *   is charged, once the job completes; a job that fails is not charged, and
    *   leaves a file it uploaded as a failed document, with its name and file
    *   but no pages, until you delete it. Uploading the same file again uses the
-   *   stored document; one still processing is waited for, and with
-   *   `wait: false` rejects with HTTP 409 (`details.detail.doc_id` names it).
+   *   stored document; one still processing is waited for, with
+   *   `wait: false` too, until the job starts.
    * @param types The types to label the documents with: `{ name: description }`,
    *   a list of names or of `{ name, description, identifier_key }`, or one
    *   name. `identifier_key` says what tells two documents of that type apart:
@@ -145,7 +149,6 @@ export class PageSplitClient {
         );
         if ("id" in sent) return finish(sent);
         // The file is stored already, and its document still processing.
-        if (options.wait === false) throw sent.error;
         try {
           await api.waitDocument(sent.doc_id, {
             timeout: remaining(),
@@ -157,7 +160,8 @@ export class PageSplitClient {
           // It failed or was deleted meanwhile: the file is sent again.
           const again =
             !last &&
-            (await this.failedOrDeleted(
+            (await failedOrDeleted(
+              api,
               sent.doc_id,
               error,
               deadline,
@@ -213,14 +217,14 @@ export class PageSplitClient {
 
   /**
    * Sends a file with the job. A file stored already whose document is still
-   * processing starts none: its document comes back, with the 409 that named it.
+   * processing starts none: its document comes back.
    */
   private async send(
     file: { blob: Blob; fileName: string },
     collection: string | null,
     configuration: SplitConfiguration,
     signal?: AbortSignal,
-  ): Promise<SplitJob | { doc_id: string; error: PageIndexError }> {
+  ): Promise<SplitJob | { doc_id: string }> {
     const api = this.documents.api;
     const create = async () =>
       api.createSplit({
@@ -246,29 +250,7 @@ export class PageSplitClient {
     } catch (error) {
       const docId = storedDocumentOf(error);
       if (docId === undefined) throw error;
-      return { doc_id: docId, error: error as PageIndexError };
-    }
-  }
-
-  /**
-   * Whether a stored document that could not be waited for failed or was
-   * deleted meanwhile. Unsure (out of time, or its status unreadable) is no:
-   * the caller then rethrows the error that waiting gave.
-   */
-  private async failedOrDeleted(
-    docId: string,
-    error: unknown,
-    deadline: number,
-    signal?: AbortSignal,
-  ): Promise<boolean> {
-    if (!(error instanceof PageIndexError) || signal?.aborted) return false;
-    if (error.statusCode === 404) return true;
-    if (Date.now() >= deadline) return false;
-    try {
-      const doc = await this.documents.api.getDocument(docId, signal);
-      return doc.status === "failed";
-    } catch {
-      return false;
+      return { doc_id: docId };
     }
   }
 

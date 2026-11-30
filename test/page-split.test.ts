@@ -139,19 +139,27 @@ describe("PageSplitClient.split", () => {
     expect(sent[3]?.file).toBeUndefined();
   });
 
-  it("rejects with the 409 for a file sent again while it processes, without waiting", async () => {
-    const sent = replies(collections, [
-      409,
-      { detail: { message: "Still processing.", doc_id: "pi-7" } },
-    ]);
+  it("waits for the stored document of a file sent again, with wait: false too, until the job starts", async () => {
+    const pending = { id: "spl_9", status: "pending", doc_id: "pi-7" };
+    const sent = replies(
+      collections,
+      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
+      { id: "pi-7", status: "processing" },
+      { id: "pi-7", status: "completed" },
+      pending,
+    );
 
-    const error = await client()
-      .split(pdf, ["invoice"], { wait: false })
-      .catch((e) => e);
-    expect(error).toBeInstanceOf(PageIndexError);
-    expect(error.statusCode).toBe(409);
-    expect(error.details?.detail?.doc_id).toBe("pi-7");
-    expect(sent).toHaveLength(2);
+    expect(await client().split(pdf, ["invoice"], { wait: false })).toEqual(
+      pending,
+    );
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["GET", "/collections/"],
+      ["POST", "/split/"],
+      ["GET", "/doc/pi-7/metadata"],
+      ["GET", "/doc/pi-7/metadata"],
+      ["POST", "/split/"],
+    ]);
+    expect(sent[4]?.form?.doc_id).toBe("pi-7");
   });
 
   it("keeps the wait's error when the stored document's status cannot be read", async () => {

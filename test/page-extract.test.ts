@@ -219,6 +219,20 @@ describe("PageExtractClient.extract", () => {
     ]);
   });
 
+  it("keeps the wait's error when the stored document's status cannot be read", async () => {
+    replies(
+      { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 },
+      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
+      [403, { detail: "Waiting was refused." }],
+      [403, { detail: "Reading was refused." }],
+    );
+    const error = await client()
+      .extract(pdf, object)
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.message).toContain("Waiting was refused.");
+  });
+
   it("rejects when the document it waited for fails again", async () => {
     const stored = [
       409,
