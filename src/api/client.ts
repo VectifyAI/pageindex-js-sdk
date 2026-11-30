@@ -2,7 +2,7 @@ import { PageIndexError, type PageIndexErrorCode } from "../errors.js";
 import { sleep } from "../internal.js";
 import { fetchWithRetry } from "../retry.js";
 import type {
-  BuildOutlineIndexResponse,
+  BuildOutlineResponse,
   ChatCompletionChunk,
   ChatCompletionsParams,
   ChatCompletionsResponse,
@@ -16,6 +16,7 @@ import type {
   DeleteExtractResponse,
   ExtractJob,
   GetDocumentMetadataResponse,
+  GetOutlineResponse,
   GetTreeOptions,
   GetTreeResponse,
   ListCollectionsResponse,
@@ -25,6 +26,7 @@ import type {
   ListExtractsResponse,
   ListFoldersOptions,
   ListFoldersResponse,
+  OutlineStructure,
   SearchDocumentsOptions,
   SearchDocumentsResponse,
   SearchPagesOptions,
@@ -66,6 +68,9 @@ export class PageIndexApi {
     formData.append("file", blob, fileName);
     if (options?.index === false) {
       formData.append("algorithm", "none");
+    }
+    if (options?.outlineStructure !== undefined) {
+      formData.append("outline_structure", options.outlineStructure);
     }
     const folderId =
       options?.folderId ??
@@ -142,15 +147,129 @@ export class PageIndexApi {
   }
 
   /**
-   * Starts building the outline index of a document stored without one
-   * (`index: false`). Charged as an upload that builds its index. Read
-   * `getTree()`'s `index_status` to see when it is built.
+   * Starts building a document's outline. Without `outlineStructure`, a
+   * document that has an index, an outline or a Flash tree, keeps it at no
+   * charge, and one stored without one (`index: false`) gets a flat outline,
+   * charged as an upload that builds it. With `outlineStructure`, starts building that outline
+   * unless the document has it: `"flat"` lists the headings at one level, at $1 per 1,000 pages;
+   * `"hierarchical"` nests them, each with its `level`, at $2, or $1 for a
+   * document with a flat outline. A hierarchical outline serves as the flat
+   * one. `waitOutline()` waits for the build: once `getOutline()`'s
+   * `index_status` is `"completed"`, its `result` is the outline, and its
+   * `outline_structure` tells whether it is the one asked for, since a build
+   * that fails keeps the outline the document had.
    */
-  async buildOutlineIndex(docId: string): Promise<BuildOutlineIndexResponse> {
-    return this.request<BuildOutlineIndexResponse>(
-      `/doc/${encodeURIComponent(docId)}/index`,
-      { method: "POST" },
+  async buildOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+  ): Promise<BuildOutlineResponse> {
+    const path = `/doc/${encodeURIComponent(docId)}/index`;
+    return outlineStructure
+      ? this.requestJson<BuildOutlineResponse>("POST", path, {
+          outline_structure: outlineStructure,
+        })
+      : this.request<BuildOutlineResponse>(path, { method: "POST" });
+  }
+
+  /** @deprecated Use `buildOutline()`. */
+  async buildOutlineIndex(docId: string): Promise<BuildOutlineResponse> {
+    return this.buildOutline(docId);
+  }
+
+  /**
+   * Reads a document's outline: `result` holds its page count and its
+   * headings in reading order, or is `null` before it has an outline.
+   * `outline_structure` tells which outline `result` is (`null` for a Flash
+   * or v1 tree), and `index_status` whether a build is still going on.
+   */
+  async getOutline(
+    docId: string,
+    signal?: AbortSignal,
+  ): Promise<GetOutlineResponse> {
+    return this.request<GetOutlineResponse>(
+      `/doc/${encodeURIComponent(docId)}/?type=outline`,
+      { signal },
     );
+  }
+
+  /**
+   * Waits until a document's outline is built, and returns it as
+   * `getOutline()` does. Rejects if the build failed (`index_status`
+   * `"failed"`), if the document has no outline and none is being built
+   * (`"skipped"`), if the outline is not the `outlineStructure` asked for (a
+   * build that fails keeps the outline the document had; a hierarchical one
+   * serves as the flat one), after three poll failures in a row, at once on a
+   * 401, 403 or 404, or if it is not done within `timeout` (it goes on in the
+   * cloud). Any other `index_status`, or none, is polled again.
+   */
+  async waitOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+    options?: WaitDocumentOptions,
+  ): Promise<GetOutlineResponse> {
+    const timeout = options?.timeout ?? DEFAULT_DOCUMENT_TIMEOUT;
+    const deadline = Date.now() + timeout;
+    let interval = 2000;
+    let pollFailures = 0;
+    while (true) {
+      let read: GetOutlineResponse | undefined;
+      try {
+        read = await this.getOutline(docId, options?.signal);
+        pollFailures = 0;
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        if (
+          error instanceof PageIndexError &&
+          [401, 403, 404].includes(error.statusCode ?? 0)
+        ) {
+          throw error;
+        }
+        pollFailures += 1;
+        if (pollFailures >= 3) {
+          throw new PageIndexError(
+            `Could not poll the outline status (doc_id: ${docId}): ${(error as Error).message}. It goes on being built in the cloud; read getOutline() for its status.`,
+            error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
+            undefined,
+            error instanceof PageIndexError ? error.statusCode : undefined,
+          );
+        }
+      }
+      const status = read?.index_status;
+      if (read && status === "completed") {
+        const built = read.outline_structure;
+        if (
+          outlineStructure &&
+          built !== outlineStructure &&
+          built !== "hierarchical"
+        ) {
+          throw new PageIndexError(
+            `The document's outline is ${built ?? "not a flat or hierarchical one"}, not ${outlineStructure} (doc_id: ${docId}). A build of the ${outlineStructure} outline failed and kept the outline the document had, or none was started: buildOutline() starts one.`,
+            "INTERNAL_ERROR",
+          );
+        }
+        return read;
+      }
+      if (status === "failed") {
+        throw new PageIndexError(
+          `The outline could not be built (doc_id: ${docId}, index_status: failed).`,
+          "INTERNAL_ERROR",
+        );
+      }
+      if (status === "skipped") {
+        throw new PageIndexError(
+          `The document has no outline and none is being built (doc_id: ${docId}); buildOutline() builds one.`,
+          "INTERNAL_ERROR",
+        );
+      }
+      if (Date.now() >= deadline) {
+        throw new PageIndexError(
+          `Timed out after ${Math.round(timeout / 1000)}s waiting for the outline (doc_id: ${docId}, index_status: ${status}). It goes on being built in the cloud; read getOutline() for its status.`,
+          "INTERNAL_ERROR",
+        );
+      }
+      await sleep(interval, options?.signal);
+      interval = Math.min(interval * 1.5, 15_000);
+    }
   }
 
   async getDocument(
