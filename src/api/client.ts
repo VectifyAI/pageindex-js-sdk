@@ -146,10 +146,11 @@ export class PageIndexApi {
   }
 
   /**
-   * Starts building the outline of a document stored without one
-   * (`index: false`), charged as an upload that builds it. With
-   * `outlineStructure`, starts building that outline unless the document has
-   * it: `"flat"` lists the headings at one level, at $1 per 1,000 pages;
+   * Starts building a document's outline. Without `outlineStructure`, a
+   * document that has an index, an outline or a Flash tree, keeps it at no
+   * charge, and one stored without one (`index: false`) gets a flat outline,
+   * charged as an upload that builds it. With `outlineStructure`, starts building that outline
+   * unless the document has it: `"flat"` lists the headings at one level, at $1 per 1,000 pages;
    * `"hierarchical"` nests them, each with its `level`, at $2, or $1 for a
    * document with a flat outline. A hierarchical outline serves as the flat
    * one. `waitOutline()` waits for the build: once `getOutline()`'s
