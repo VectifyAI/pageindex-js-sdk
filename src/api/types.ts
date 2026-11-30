@@ -14,14 +14,16 @@ export interface SubmitDocumentOptions {
    */
   index?: boolean;
   /**
-   * The outline the upload builds: `"flat"` (the default) lists the headings
-   * at one level, at $1 per 1,000 pages; `"hierarchical"` nests them, each
-   * with its `level`, at $2. A file that is stored already gets the outline
-   * named. `waitOutline()` waits until it is built. With `index: false` the
-   * upload rejects with status 400, unless the collection it goes to builds
-   * outlines.
+   * The outline the upload builds: `"flat"` lists the headings at one level,
+   * at $1 per 1,000 pages; `"hierarchical"` nests them, each with its
+   * `level`, at $2. Without it, the upload builds a flat outline. A file that
+   * is stored already gets the outline named, as `buildOutline()` gives it:
+   * named `"flat"`, a stored Flash tree becomes a flat outline, charged.
+   * `waitOutline()` waits until it is built. With `index: false` the upload
+   * rejects with status 400, unless the collection it goes to builds outlines
+   * and the upload starts no `extract` job.
    */
-  outlineStructure?: "flat" | "hierarchical";
+  outlineStructure?: OutlineStructure;
   /**
    * With a PDF and `index: false`: an extract job's configuration, as
    * `createExtract()` takes it. The job starts on the document, its id is the
@@ -125,6 +127,9 @@ export interface BuildOutlineResponse {
 /** @deprecated Use `BuildOutlineResponse`. */
 export type BuildOutlineIndexResponse = BuildOutlineResponse;
 
+/** `"flat"` lists an outline's headings at one level; `"hierarchical"` nests them, each with its level. A hierarchical outline serves as the flat one. */
+export type OutlineStructure = "flat" | "hierarchical";
+
 /** A heading of an outline, in reading order. `level` is 1 for a top heading; a flat outline has none. */
 export interface OutlineHeading {
   title: string;
@@ -140,7 +145,7 @@ export interface GetOutlineResponse {
   /** The document's page count and its headings; `null` before it has an outline. */
   result?: { pages: number; outline: OutlineHeading[] } | null;
   /** Which outline `result` is; `null` for a Flash or v1 tree. After a failed build, the document keeps the outline it had. */
-  outline_structure?: "flat" | "hierarchical" | null;
+  outline_structure?: OutlineStructure | null;
 }
 
 export interface ChatCompletionsParams {

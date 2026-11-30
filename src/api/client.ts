@@ -26,6 +26,7 @@ import type {
   ListExtractsResponse,
   ListFoldersOptions,
   ListFoldersResponse,
+  OutlineStructure,
   SearchDocumentsOptions,
   SearchDocumentsResponse,
   SearchPagesOptions,
@@ -160,7 +161,7 @@ export class PageIndexApi {
    */
   async buildOutline(
     docId: string,
-    outlineStructure?: "flat" | "hierarchical",
+    outlineStructure?: OutlineStructure,
   ): Promise<BuildOutlineResponse> {
     const path = `/doc/${encodeURIComponent(docId)}/index`;
     return outlineStructure
@@ -203,7 +204,7 @@ export class PageIndexApi {
    */
   async waitOutline(
     docId: string,
-    outlineStructure?: "flat" | "hierarchical",
+    outlineStructure?: OutlineStructure,
     options?: WaitDocumentOptions,
   ): Promise<GetOutlineResponse> {
     const timeout = options?.timeout ?? DEFAULT_DOCUMENT_TIMEOUT;
@@ -242,7 +243,7 @@ export class PageIndexApi {
           built !== "hierarchical"
         ) {
           throw new PageIndexError(
-            `The ${outlineStructure} outline could not be built (doc_id: ${docId}); the document keeps the outline it had.`,
+            `The document's outline is ${built ?? "not a flat or hierarchical one"}, not ${outlineStructure} (doc_id: ${docId}). A build of the ${outlineStructure} outline failed and kept the outline the document had, or none was started: buildOutline() starts one.`,
             "INTERNAL_ERROR",
           );
         }

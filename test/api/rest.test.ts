@@ -309,7 +309,7 @@ describe("waitOutline", () => {
       outline_structure: "flat",
     }));
     await expect(api().waitOutline("pi-1", "hierarchical")).rejects.toThrow(
-      "keeps the outline it had",
+      "kept the outline the document had",
     );
     await expect(api().waitOutline("pi-1", "flat")).resolves.toMatchObject({
       outline_structure: "flat",
