@@ -174,6 +174,12 @@ export class PageIndexApi {
     return this.buildOutline(docId);
   }
 
+  /**
+   * Reads a document's outline: `result` holds its page count and its
+   * headings in reading order, or is `null` before it has an outline.
+   * `outline_structure` tells which outline `result` is (`null` for a Flash
+   * or v1 tree), and `index_status` whether a build is still going on.
+   */
   async getOutline(
     docId: string,
     signal?: AbortSignal,
@@ -186,10 +192,13 @@ export class PageIndexApi {
 
   /**
    * Waits until a document's outline is built, and returns it as
-   * `getOutline()` does. Rejects if it could not be built, if it is not the
-   * `outlineStructure` asked for (a build that fails keeps the outline the
-   * document had), or if it is not done within `timeout` (it goes on in the
-   * cloud).
+   * `getOutline()` does. Rejects if the build failed (`index_status`
+   * `"failed"`), if the document has no outline and none is being built
+   * (`"skipped"`), if the outline is not the `outlineStructure` asked for (a
+   * build that fails keeps the outline the document had; a hierarchical one
+   * serves as the flat one), after three poll failures in a row, at once on a
+   * 401, 403 or 404, or if it is not done within `timeout` (it goes on in the
+   * cloud). Any other `index_status`, or none, is polled again.
    */
   async waitOutline(
     docId: string,
@@ -199,10 +208,32 @@ export class PageIndexApi {
     const timeout = options?.timeout ?? DEFAULT_DOCUMENT_TIMEOUT;
     const deadline = Date.now() + timeout;
     let interval = 2000;
+    let pollFailures = 0;
     while (true) {
-      const read = await this.getOutline(docId, options?.signal);
-      const status = read.index_status;
-      if (status === "completed") {
+      let read: GetOutlineResponse | undefined;
+      try {
+        read = await this.getOutline(docId, options?.signal);
+        pollFailures = 0;
+      } catch (error) {
+        if (options?.signal?.aborted) throw error;
+        if (
+          error instanceof PageIndexError &&
+          [401, 403, 404].includes(error.statusCode ?? 0)
+        ) {
+          throw error;
+        }
+        pollFailures += 1;
+        if (pollFailures >= 3) {
+          throw new PageIndexError(
+            `Could not poll the outline status (doc_id: ${docId}): ${(error as Error).message}. It goes on being built in the cloud; read getOutline() for its status.`,
+            error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
+            undefined,
+            error instanceof PageIndexError ? error.statusCode : undefined,
+          );
+        }
+      }
+      const status = read?.index_status;
+      if (read && status === "completed") {
         const built = read.outline_structure;
         if (
           outlineStructure &&
@@ -216,9 +247,15 @@ export class PageIndexApi {
         }
         return read;
       }
-      if (status !== "queued" && status !== "processing") {
+      if (status === "failed") {
         throw new PageIndexError(
-          `The outline could not be built (doc_id: ${docId}, index_status: ${status}).`,
+          `The outline could not be built (doc_id: ${docId}, index_status: failed).`,
+          "INTERNAL_ERROR",
+        );
+      }
+      if (status === "skipped") {
+        throw new PageIndexError(
+          `The document has no outline and none is being built (doc_id: ${docId}); buildOutline() builds one.`,
           "INTERNAL_ERROR",
         );
       }

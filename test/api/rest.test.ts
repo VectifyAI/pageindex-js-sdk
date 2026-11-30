@@ -320,6 +320,57 @@ describe("waitOutline", () => {
       api().waitOutline("pi-1", undefined, { timeout: 0 }),
     ).rejects.toThrow("Timed out after 0s");
   });
+
+  it("polls again on a missing or unknown index_status, and takes a hierarchical outline as the flat one", async () => {
+    const answers = [
+      { doc_id: "pi-1", status: "processing" },
+      { doc_id: "pi-1", index_status: "pending" },
+      {
+        doc_id: "pi-1",
+        index_status: "completed",
+        outline_structure: "hierarchical",
+      },
+    ];
+    const sent = serve(() => answers.shift());
+    await expect(api().waitOutline("pi-1", "flat")).resolves.toMatchObject({
+      outline_structure: "hierarchical",
+    });
+    expect(sent).toHaveLength(3);
+  });
+
+  it("rejects at once when the document has no outline being built", async () => {
+    const sent = serve(() => ({ doc_id: "pi-1", index_status: "skipped" }));
+    await expect(api().waitOutline("pi-1")).rejects.toThrow(
+      "none is being built",
+    );
+    expect(sent).toHaveLength(1);
+  });
+
+  it("goes on after a failed poll, and rejects at once on a 404 or after three poll failures", async () => {
+    const answers: unknown[] = [
+      // One poll fails: the first try and two retries.
+      [503, { detail: "try again" }],
+      [503, { detail: "try again" }],
+      [503, { detail: "try again" }],
+      { doc_id: "pi-1", index_status: "completed", outline_structure: "flat" },
+    ];
+    serve(() => answers.shift());
+    await expect(api().waitOutline("pi-1", "flat")).resolves.toMatchObject({
+      index_status: "completed",
+    });
+
+    let sent = serve(() => [404, { detail: "Document not found." }]);
+    await expect(api().waitOutline("pi-1")).rejects.toThrow(
+      "Document not found.",
+    );
+    expect(sent).toHaveLength(1);
+
+    sent = serve(() => [503, { detail: "try again" }]);
+    await expect(api().waitOutline("pi-1")).rejects.toThrow(
+      "Could not poll the outline status",
+    );
+    expect(sent).toHaveLength(9);
+  });
 });
 
 describe("API key", () => {
