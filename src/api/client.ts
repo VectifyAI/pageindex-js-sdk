@@ -445,6 +445,12 @@ export class PageIndexApi {
    * `details.detail.doc_id` names its document.
    */
   async createSplit(options: CreateSplitOptions): Promise<SplitJob> {
+    if ((options.docId === undefined) === (options.file === undefined)) {
+      throw new PageIndexError(
+        "createSplit takes docId or file, not both or neither.",
+        "INVALID_INPUT",
+      );
+    }
     const formData = new FormData();
     formData.append("configuration", JSON.stringify(options.configuration));
     if (options.docId !== undefined) {

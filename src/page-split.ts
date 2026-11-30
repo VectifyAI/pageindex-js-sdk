@@ -11,6 +11,7 @@ export const PAGE_SPLIT_COLLECTION = "Page Split";
 const DEFAULT_TIMEOUT = 3_600_000;
 const POLL_INTERVAL = 1000;
 const TYPE_FIELDS = ["name", "description", "identifier_key", "identifier"];
+const MAX_TYPES = 100;
 
 /**
  * The types, by name: `{ name: description }` (a description may be
@@ -92,7 +93,8 @@ export class PageSplitClient {
    *   is charged, once the job completes; a job that fails is not charged, and
    *   leaves a file it uploaded as a failed document, with its name and file
    *   but no pages, until you delete it. Uploading the same file again uses the
-   *   stored document.
+   *   stored document; one still processing is waited for, and with
+   *   `wait: false` rejects with HTTP 409 (`details.detail.doc_id` names it).
    * @param types The types to label the documents with: `{ name: description }`,
    *   a list of names or of `{ name, description, identifier_key }`, or one
    *   name. `identifier_key` says what tells two documents of that type apart:
@@ -143,6 +145,7 @@ export class PageSplitClient {
         );
         if ("id" in sent) return finish(sent);
         // The file is stored already, and its document still processing.
+        if (options.wait === false) throw sent.error;
         try {
           await api.waitDocument(sent.doc_id, {
             timeout: remaining(),
@@ -154,10 +157,12 @@ export class PageSplitClient {
           // It failed or was deleted meanwhile: the file is sent again.
           const again =
             !last &&
-            error instanceof PageIndexError &&
-            (error.statusCode === 404 ||
-              (await api.getDocument(sent.doc_id, options.signal)).status ===
-                "failed");
+            (await this.failedOrDeleted(
+              sent.doc_id,
+              error,
+              deadline,
+              options.signal,
+            ));
           if (!again) throw error;
         }
       }
@@ -208,14 +213,14 @@ export class PageSplitClient {
 
   /**
    * Sends a file with the job. A file stored already whose document is still
-   * processing starts none: its document comes back.
+   * processing starts none: its document comes back, with the 409 that named it.
    */
   private async send(
     file: { blob: Blob; fileName: string },
     collection: string | null,
     configuration: SplitConfiguration,
     signal?: AbortSignal,
-  ): Promise<SplitJob | { doc_id: string }> {
+  ): Promise<SplitJob | { doc_id: string; error: PageIndexError }> {
     const api = this.documents.api;
     const create = async () =>
       api.createSplit({
@@ -241,7 +246,29 @@ export class PageSplitClient {
     } catch (error) {
       const docId = storedDocumentOf(error);
       if (docId === undefined) throw error;
-      return { doc_id: docId };
+      return { doc_id: docId, error: error as PageIndexError };
+    }
+  }
+
+  /**
+   * Whether a stored document that could not be waited for failed or was
+   * deleted meanwhile. Unsure (out of time, or its status unreadable) is no:
+   * the caller then rethrows the error that waiting gave.
+   */
+  private async failedOrDeleted(
+    docId: string,
+    error: unknown,
+    deadline: number,
+    signal?: AbortSignal,
+  ): Promise<boolean> {
+    if (!(error instanceof PageIndexError) || signal?.aborted) return false;
+    if (error.statusCode === 404) return true;
+    if (Date.now() >= deadline) return false;
+    try {
+      const doc = await this.documents.api.getDocument(docId, signal);
+      return doc.status === "failed";
+    } catch {
+      return false;
     }
   }
 
@@ -290,6 +317,17 @@ function configurationOf(
   rules: string | undefined,
 ): SplitConfiguration {
   const configuration: SplitConfiguration = {};
+  if (
+    types !== undefined &&
+    types !== null &&
+    typeof types !== "string" &&
+    typeof types !== "object"
+  ) {
+    throw new PageIndexError(
+      "types must be a name, a list of names or of { name, description, identifier_key }, or { name: description }.",
+      "INVALID_INPUT",
+    );
+  }
   if (types) {
     // One name is one type: a string is not spread into its letters.
     const listed = typeof types === "string" ? [types] : types;
@@ -306,6 +344,18 @@ function configurationOf(
       : Object.entries(listed).map(([name, description]) =>
           description ? { name, description } : { name },
         );
+    if (named.length > MAX_TYPES) {
+      throw new PageIndexError(
+        `types must name at most ${MAX_TYPES} types, not ${named.length}.`,
+        "INVALID_INPUT",
+      );
+    }
+    if (named.some((t) => typeof t?.name !== "string" || !t.name.trim())) {
+      throw new PageIndexError(
+        "Each type must have a name that is not empty.",
+        "INVALID_INPUT",
+      );
+    }
     if (named.length) configuration.types = named;
   }
   if (rules) configuration.rules = rules;

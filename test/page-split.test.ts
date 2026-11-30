@@ -139,6 +139,36 @@ describe("PageSplitClient.split", () => {
     expect(sent[3]?.file).toBeUndefined();
   });
 
+  it("rejects with the 409 for a file sent again while it processes, without waiting", async () => {
+    const sent = replies(collections, [
+      409,
+      { detail: { message: "Still processing.", doc_id: "pi-7" } },
+    ]);
+
+    const error = await client()
+      .split(pdf, ["invoice"], { wait: false })
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.statusCode).toBe(409);
+    expect(error.details?.detail?.doc_id).toBe("pi-7");
+    expect(sent).toHaveLength(2);
+  });
+
+  it("keeps the wait's error when the stored document's status cannot be read", async () => {
+    replies(
+      collections,
+      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
+      [403, { detail: "Waiting was refused." }],
+      [403, { detail: "Reading was refused." }],
+    );
+
+    const error = await client()
+      .split(pdf, ["invoice"])
+      .catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.message).toContain("Waiting was refused.");
+  });
+
   it("rejects with the job when it fails", async () => {
     const failed = {
       id: "spl_4",
@@ -183,10 +213,15 @@ describe("PageSplitClient.split", () => {
   it.each([
     ["one type written as types by name", { name: "Schedule K-1" }],
     ["a type field among the names", { invoice: null, identifier: "x" }],
+    ["101 types", Array.from({ length: 101 }, (_, i) => `t${i}`)],
+    ["a null type in a list", ["invoice", null]],
+    ["a type with an empty name", [{ name: " " }]],
+    ["a number", 5],
   ])("refuses %s before sending it", async (_, types) => {
     const sent = replies();
     const error = await client()
-      .split("pi-1", types)
+      // biome-ignore lint/suspicious/noExplicitAny: invalid input on purpose
+      .split("pi-1", types as any)
       .catch((e) => e);
     expect(error.code).toBe("INVALID_INPUT");
     expect(sent).toHaveLength(0);
@@ -198,6 +233,22 @@ describe("PageSplitClient.split", () => {
       .split("returns.pdf", ["invoice"])
       .catch((e) => e);
     expect(error.code).toBe("INVALID_INPUT");
+    expect(sent).toHaveLength(0);
+  });
+});
+
+describe("PageIndexApi.createSplit", () => {
+  it("takes docId or file, not both or neither", async () => {
+    const sent = replies();
+    const api = client().documents.api;
+    const configuration = {};
+    for (const options of [
+      { configuration },
+      { configuration, docId: "pi-1", file: new Blob([pdf]) },
+    ]) {
+      const error = await api.createSplit(options).catch((e) => e);
+      expect(error.code).toBe("INVALID_INPUT");
+    }
     expect(sent).toHaveLength(0);
   });
 });
