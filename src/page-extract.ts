@@ -345,7 +345,7 @@ export class PageExtractClient {
 /**
  * The ID of the collection named or identified, found or made; `collections`
  * keeps the IDs found, by the name or ID they were asked for. Page Classify
- * keeps its files the same way.
+ * and Page Split keep their files the same way.
  */
 export async function collectionIdOf(
   api: PageIndexApi,
