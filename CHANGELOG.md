@@ -1,3 +1,10 @@
+## [0.14.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.0...v0.14.1) (2026-12-01)
+
+
+### Bug Fixes
+
+* PageClassifyClient.classify() and PageSplitClient.split() wait, with wait: false too, for a file's stored document still processing, as extract() and the Python SDK do ([#16](https://github.com/VectifyAI/pageindex-js-sdk/issues/16)) ([8bfcdbc](https://github.com/VectifyAI/pageindex-js-sdk/commit/8bfcdbc4de0e2aefa888bf637e8597199ae67950))
+
 # [0.14.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.13.0...v0.14.0) (2026-11-30)
 
 
