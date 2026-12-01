@@ -1,3 +1,10 @@
+## [0.14.2](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.1...v0.14.2) (2026-12-01)
+
+
+### Bug Fixes
+
+* **deps:** require @modelcontextprotocol/sdk 1.32.2 or later, and update dev and example dependencies with known vulnerabilities ([#18](https://github.com/VectifyAI/pageindex-js-sdk/issues/18)) ([6a4233c](https://github.com/VectifyAI/pageindex-js-sdk/commit/6a4233c4a70f99e39d47226fc40206a1085c10af))
+
 ## [0.14.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.0...v0.14.1) (2026-12-01)
 
 
