@@ -63,7 +63,7 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `waitDocument(docId, options?)`            | Wait until a document's processing is done      |
 | `getTree(docId, options?)`                 | Get tree structure and processing status        |
 | `buildOutline(docId, outlineStructure?)`   | Build a missing, flat or hierarchical outline   |
-| `getOutline(docId)`                        | Get the page count and outline headings         |
+| `getOutline(docId, options?)`              | Get the page count and outline headings; `{ format: "text" }` gives them as text for an LLM |
 | `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built        |
 | `getDocument(docId)`                       | Get document metadata                           |
 | `listDocuments(options?)`                  | List a folder's or a collection's documents (paginated) |
