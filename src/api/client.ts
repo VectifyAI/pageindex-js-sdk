@@ -19,7 +19,9 @@ import type {
   DeleteExtractResponse,
   ExtractJob,
   GetDocumentMetadataResponse,
+  GetOutlineOptions,
   GetOutlineResponse,
+  GetOutlineTextResponse,
   GetTreeOptions,
   GetTreeResponse,
   ListCollectionsResponse,
@@ -185,13 +187,29 @@ export class PageIndexApi {
    * headings in reading order, or is `null` before it has an outline.
    * `outline_structure` tells which outline `result` is (`null` for a Flash
    * or v1 tree), and `index_status` whether a build is still going on.
+   * With `format: "text"`, `result.outline` is the outline as lines of text,
+   * about half the tokens, to give an LLM.
    */
   async getOutline(
     docId: string,
-    signal?: AbortSignal,
-  ): Promise<GetOutlineResponse> {
+    options: GetOutlineOptions & { format: "text" },
+  ): Promise<GetOutlineTextResponse>;
+  async getOutline(
+    docId: string,
+    options?: GetOutlineOptions | AbortSignal,
+  ): Promise<GetOutlineResponse>;
+  async getOutline(
+    docId: string,
+    options?: GetOutlineOptions | AbortSignal,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
+    const { format, signal } =
+      options instanceof AbortSignal ? { signal: options } : (options ?? {});
+    const text =
+      format && format !== "json"
+        ? `&format=${encodeURIComponent(format)}`
+        : "";
     return this.request<GetOutlineResponse>(
-      `/doc/${encodeURIComponent(docId)}/?type=outline`,
+      `/doc/${encodeURIComponent(docId)}/?type=outline${text}`,
       { signal },
     );
   }

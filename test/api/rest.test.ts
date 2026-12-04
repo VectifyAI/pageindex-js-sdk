@@ -230,6 +230,9 @@ describe("collections and outlines", () => {
     await client.buildOutline("pi-1", "hierarchical");
     await client.buildOutlineIndex("pi-1");
     await client.getOutline("pi-1");
+    await client.getOutline("pi-1", { format: "text" });
+    await client.getOutline("pi-1", { format: "json" });
+    await client.getOutline("pi-1", new AbortController().signal);
     expect(sent.map((r) => [r.method, r.path, r.json])).toEqual([
       ["GET", "/collections/", undefined],
       ["POST", "/collection/", { name: "Invoices" }],
@@ -237,6 +240,9 @@ describe("collections and outlines", () => {
       ["POST", "/doc/pi-1/index", undefined],
       ["POST", "/doc/pi-1/index", { outline_structure: "hierarchical" }],
       ["POST", "/doc/pi-1/index", undefined],
+      ["GET", "/doc/pi-1/?type=outline", undefined],
+      ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
+      ["GET", "/doc/pi-1/?type=outline", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
     ]);
   });

@@ -148,6 +148,24 @@ export interface GetOutlineResponse {
   outline_structure?: OutlineStructure | null;
 }
 
+export interface GetOutlineOptions {
+  /**
+   * `"json"` (the default) gives the headings as a list. `"text"` gives them
+   * as lines of text, about half the tokens, to give an LLM: a flat outline a
+   * line a page, as `p.5 Our Markets|Data Center`, any other a line a
+   * heading, four spaces of indent a level below 1 and its page after it, as
+   * `Our Company p.4`.
+   */
+  format?: "json" | "text";
+  signal?: AbortSignal;
+}
+
+/** `getOutline()` with `format: "text"`: `result.outline` is the outline as lines of text. */
+export interface GetOutlineTextResponse
+  extends Omit<GetOutlineResponse, "result"> {
+  result?: { pages: number; outline: string } | null;
+}
+
 export interface ChatCompletionsParams {
   messages: Array<{
     role: "system" | "user" | "assistant";
