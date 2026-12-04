@@ -39,6 +39,7 @@ describe("PageClassifyClient.classify", () => {
     const sent = replies(
       collections,
       { id: "cls_1", status: "pending", doc_id: "pi-1" },
+      { id: "pi-1", name: "mixed.pdf", status: "processing" },
       { id: "cls_1", status: "running", doc_id: "pi-1" },
       done,
     );
@@ -50,9 +51,11 @@ describe("PageClassifyClient.classify", () => {
     );
 
     expect(job).toEqual(done);
+    // The document's stored name is read once the job has started.
     expect(sent.map((r) => [r.method, r.path])).toEqual([
       ["GET", "/collections/"],
       ["POST", "/classify/"],
+      ["GET", "/doc/pi-1/metadata"],
       ["GET", "/classify/cls_1/"],
       ["GET", "/classify/cls_1/"],
     ]);
@@ -278,5 +281,124 @@ describe("PageIndexApi.createClassify", () => {
       expect(error.code).toBe("INVALID_INPUT");
     }
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("PageClassifyClient types, folders and job reads", () => {
+  const pending = { id: "cls_1", status: "pending", doc_id: "pi-1" };
+  const failed = [500, { detail: "Server error." }];
+
+  it("refuses one { name, description } as types: it could be one type or two", async () => {
+    const sent = replies();
+    for (const types of [
+      { name: "invoice", description: "A bill" },
+      { name: "invoice" },
+      { description: "A bill" },
+    ]) {
+      const error = await client()
+        .classify("pi-1", types)
+        .catch((e) => e);
+      expect(error.code).toBe("INVALID_INPUT");
+      expect(error.message).toMatch("could be one type");
+    }
+    expect(sent).toHaveLength(0);
+
+    // In a list, it is one type.
+    const listed = replies(pending);
+    await client().classify(
+      "pi-1",
+      [{ name: "invoice", description: "A bill" }],
+      { wait: false },
+    );
+    expect(JSON.parse(listed[0]?.form?.configuration ?? "").types).toEqual([
+      { name: "invoice", description: "A bill" },
+    ]);
+  });
+
+  it("keeps a file in the folder named, and warns when it is stored under another name", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    try {
+      const sent = replies(pending, {
+        id: "pi-1",
+        name: "scan_1.pdf",
+        status: "processing",
+      });
+      await client().classify(pdf, ["invoice"], {
+        folderId: "f-1",
+        fileName: "scan.pdf",
+        wait: false,
+      });
+      expect(sent.map((r) => [r.method, r.path])).toEqual([
+        ["POST", "/classify/"],
+        ["GET", "/doc/pi-1/metadata"],
+      ]);
+      const { configuration, ...form } = sent[0]?.form ?? {};
+      expect(form).toEqual({ folder_id: "f-1" });
+      expect(warn).toHaveBeenCalledWith(
+        'Document "scan.pdf" was stored as "scan_1.pdf".',
+      );
+
+      // A failed read of the name gives no warning: the job has started.
+      warn.mockClear();
+      replies(pending, [404, { detail: "Document not found." }]);
+      const job = await client().classify(pdf, ["invoice"], {
+        folderId: "f-1",
+        wait: false,
+      });
+      expect(job).toEqual(pending);
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
+
+    const both = await client()
+      .classify(pdf, ["invoice"], { folderId: "f-1", collection: "Scans" })
+      .catch((e) => e);
+    expect(both.code).toBe("INVALID_INPUT");
+  });
+
+  it("reads a job again after a failed read: gives up on the third in a row, or at once on a 404", async () => {
+    let sent = replies(pending, failed, failed, failed, {
+      ...pending,
+      status: "completed",
+      type: "invoice",
+    });
+    expect((await client().classify("pi-1", ["invoice"])).type).toBe(
+      "invoice",
+    );
+    expect(sent).toHaveLength(5);
+
+    sent = serve(({ method }) => (method === "POST" ? pending : failed));
+    const failing = await client()
+      .classify("pi-1", ["invoice"])
+      .catch((e) => e);
+    expect(failing.message).toMatch("read classify job cls_1");
+    expect(failing.statusCode).toBe(500);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(9);
+
+    sent = serve(({ method }) =>
+      method === "POST" ? pending : [404, { detail: "Job not found." }],
+    );
+    const gone = await client()
+      .classify("pi-1", ["invoice"])
+      .catch((e) => e);
+    expect(gone.statusCode).toBe(404);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
+  });
+
+  it("gives a job that failed, left pages out or ran out of time an error code", async () => {
+    for (const job of [
+      { status: "failed" },
+      { status: "completed", failed_pages: [2] },
+    ]) {
+      replies(pending, { ...pending, ...job });
+      await expect(
+        client().classify("pi-1", ["invoice"]),
+      ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    }
+    serve(() => ({ ...pending, status: "running" }));
+    await expect(
+      client().waitClassify("cls_1", { timeout: -1 }),
+    ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
   });
 });

@@ -1,7 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PageIndexClient } from "../src/client.js";
 import { PageIndexError } from "../src/errors.js";
-import { PageSearchClient } from "../src/page-search.js";
+import {
+  PageSearchClient,
+  type SearchOneDocumentOptions,
+} from "../src/page-search.js";
 import { type SentRequest, serve } from "./helpers.js";
 
 vi.mock("../src/internal.js", async (original) => ({
@@ -335,7 +338,11 @@ describe("PageSearchClient", () => {
       metadata: { year: 2024 },
     });
 
-    expect(doc).toEqual({ doc_id: "pi-1", name: "report.pdf" });
+    expect(doc).toEqual({
+      doc_id: "pi-1",
+      name: "report.pdf",
+      status: "completed",
+    });
     expect(sent.map((r) => [r.method, r.path])).toEqual([
       ["POST", "/doc/"],
       ["GET", "/doc/pi-1/metadata"],
@@ -357,5 +364,169 @@ describe("PageSearchClient", () => {
         // biome-ignore lint/suspicious/noExplicitAny: invalid on purpose
         new PageSearchClient({ client: pageindex, apiKey: "k" } as any),
     ).toThrow("not both");
+  });
+});
+
+describe("PageSearchClient names a document, a collection and a folder by their IDs", () => {
+  const searched = (request: SentRequest) =>
+    request.method === "GET"
+      ? { id: "pi-1", status: "completed" }
+      : request.path === "/docs/search/"
+        ? documentsFound([foundDocument("a", 0.9)], [])
+        : pagesFound(request);
+
+  it("searches one document's pages by docId and pages", async () => {
+    const sent = serve(searched);
+    const forms: Array<NonNullable<SearchOneDocumentOptions["pages"]>> = [
+      "2-21",
+      [2, 21],
+      5,
+      "5",
+      [3, null],
+      [null, 9],
+    ];
+    for (const pages of forms) {
+      await client().search("q1", { docId: "pi-1", pages });
+    }
+    expect(
+      sent
+        .filter((r) => r.method === "POST")
+        .map((r) => [r.path, r.json?.start_page, r.json?.end_page]),
+    ).toEqual([
+      ["/doc/pi-1/page-search/", 2, 21],
+      ["/doc/pi-1/page-search/", 2, 21],
+      ["/doc/pi-1/page-search/", 5, 5],
+      ["/doc/pi-1/page-search/", 5, 5],
+      ["/doc/pi-1/page-search/", 3, undefined],
+      ["/doc/pi-1/page-search/", undefined, 9],
+    ]);
+  });
+
+  it("searches among the documents of a docId list, a collectionId or a folderId", async () => {
+    const sent = serve(searched);
+    await client().search(["q1", "q2"], { docId: ["a", "b"] });
+    await client().search(["q1", "q2"], { collectionId: "c-1" });
+    await client().search(["q1", "q2"], { folderId: "f-1", recursive: true });
+    const judged = sent.filter((r) => r.path === "/docs/search/");
+    expect(judged.map((r) => r.json)).toEqual([
+      {
+        questions: ["q1", "q2"],
+        document_ids: ["a", "b"],
+        recursive: false,
+      },
+      { questions: ["q1", "q2"], collection_id: "c-1", recursive: false },
+      { questions: ["q1", "q2"], folder_id: "f-1", recursive: true },
+    ]);
+  });
+
+  it("refuses a name beside its earlier name, and pages it cannot read, and sends nothing", async () => {
+    const sent = serve(() => ({}));
+    const refused = [
+      { docId: "d", document: "d" },
+      { docId: ["a"], documents: ["a"] },
+      { document: "d", documents: ["a"] },
+      { collectionId: "c", collection: "c" },
+      { folderId: "f", folder: "f" },
+      { docId: "d", pages: "2-3", startPage: 2 },
+      { docId: "d", pages: "3-" },
+      { docId: "d", pages: "x" },
+      { docId: "d", pages: 0 },
+      { docId: "d", pages: [5, 7, 9] },
+      { docId: "d", pages: [9, 3] },
+      { docId: "d", pages: [2.5, 3] },
+      { docId: ["a"], pages: "2-3" },
+      { collectionId: "c", pages: 2 },
+      { pages: "2-3" },
+      { docId: "d", collectionId: "c" },
+    ];
+    for (const options of refused) {
+      const error = await client()
+        // biome-ignore lint/suspicious/noExplicitAny: invalid on purpose
+        .search("q", options as any)
+        .catch((e) => e);
+      expect(error, JSON.stringify(options)).toBeInstanceOf(PageIndexError);
+      expect(error.code).toBe("INVALID_INPUT");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("judges documents by docId, collectionId and folderId, and still by the earlier names", async () => {
+    const sent = serve(() => ({ id: "srch_1", results: [] }));
+    const search = client();
+    await search.searchDocuments("q", { docId: "a" });
+    await search.searchDocuments("q", { docId: ["a", "b"] });
+    await search.searchDocuments("q", { collectionId: "c-1" });
+    await search.searchDocuments("q", { folderId: "f-1", recursive: true });
+    await search.searchDocuments("q", { documentIds: ["a"], folder: "f-1" });
+    expect(sent.map((r) => r.json)).toEqual([
+      { questions: ["q"], document_ids: ["a"], recursive: false },
+      { questions: ["q"], document_ids: ["a", "b"], recursive: false },
+      { questions: ["q"], collection_id: "c-1", recursive: false },
+      { questions: ["q"], folder_id: "f-1", recursive: true },
+      {
+        questions: ["q"],
+        document_ids: ["a"],
+        folder_id: "f-1",
+        recursive: false,
+      },
+    ]);
+    await expect(
+      search.searchDocuments("q", { docId: ["a"], documentIds: ["a"] }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+
+  it("uploads to a collectionId or a folderId, and is completed once it has waited", async () => {
+    const sent = serve(({ path }) =>
+      path === "/doc/"
+        ? { doc_id: "pi-1", name: "report.pdf", status: "queued" }
+        : { id: "pi-1", status: "completed" },
+    );
+    const search = client();
+    const bytes = new Uint8Array([1, 2]);
+
+    const waited = await search.upload(bytes, {
+      fileName: "report.pdf",
+      collectionId: "c-1",
+    });
+    const sentOnly = await search.upload(bytes, {
+      fileName: "report.pdf",
+      folderId: "f-1",
+      wait: false,
+    });
+
+    expect(waited.status).toBe("completed");
+    expect(sentOnly.status).toBe("queued");
+    expect(sent.map((r) => [r.method, r.path, r.form])).toEqual([
+      ["POST", "/doc/", { algorithm: "none", collection_id: "c-1" }],
+      ["GET", "/doc/pi-1/metadata", undefined],
+      ["POST", "/doc/", { algorithm: "none", folder_id: "f-1" }],
+    ]);
+    await expect(
+      search.upload(bytes, { collectionId: "c-1", collection: "c-1" }),
+    ).rejects.toMatchObject({ code: "INVALID_INPUT" });
+  });
+
+  it("warns when a file is stored under another name", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    try {
+      serve(() => ({ doc_id: "pi-1", name: "report_1.pdf", status: "queued" }));
+      await client().upload(new Uint8Array([1]), {
+        fileName: "report.pdf",
+        wait: false,
+      });
+      expect(warn).toHaveBeenCalledWith(
+        'Document "report.pdf" was stored as "report_1.pdf".',
+      );
+
+      warn.mockClear();
+      serve(() => ({ doc_id: "pi-1", name: "report.pdf", status: "queued" }));
+      await client().upload(new Uint8Array([1]), {
+        fileName: "report.pdf",
+        wait: false,
+      });
+      expect(warn).not.toHaveBeenCalled();
+    } finally {
+      warn.mockRestore();
+    }
   });
 });

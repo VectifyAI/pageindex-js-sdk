@@ -25,14 +25,15 @@ const MAX_RETRY_AFTER = 60_000;
 const IDEMPOTENT = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]);
 
 /**
- * The REST API: 408, 409, 429 and 5xx, twice, after the server's Retry-After
+ * The REST API: 408, 429 and 5xx, twice, after the server's Retry-After
  * (up to 60 s) or a doubling wait up to 8 s. A POST carries no idempotency
  * key, so it is resent only on a 429, or when it never reached the server.
+ * A 409 is the answer, never sent again: a document still processing is
+ * refused at once, not deleted once it has finished meanwhile.
  */
 export const REST_RETRY: RetryPolicy = {
   retries: 2,
-  statuses: (status) =>
-    status === 408 || status === 409 || status === 429 || status >= 500,
+  statuses: (status) => status === 408 || status === 429 || status >= 500,
   resend: (method, status) => IDEMPOTENT.has(method) || status === 429,
   resendAfterSent: (method) => IDEMPOTENT.has(method),
   delay: (attempt, response) =>

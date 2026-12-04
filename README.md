@@ -66,11 +66,14 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `getOutline(docId)`                        | Get the page count and outline headings         |
 | `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built        |
 | `getDocument(docId)`                       | Get document metadata                           |
-| `listDocuments(options?)`                  | List documents (paginated)                      |
+| `listDocuments(options?)`                  | List a folder's or a collection's documents (paginated) |
 | `deleteDocument(docId)`                    | Delete a document                               |
 | `createFolder(options)`                    | Create a folder                                 |
 | `listFolders(options?)`                    | List folders                                    |
+| `deleteFolder(folderId)`                   | Delete a folder, its documents and its subfolders |
 | `listCollections()`                        | List collections                                |
+| `getCollection(collectionId)`              | Get one collection                              |
+| `getCollectionId(name)`                    | Find a collection's ID by its name, in any case |
 | `createCollection(options)`                | Create a collection                             |
 | `deleteCollection(collectionId)`           | Delete a collection and its documents           |
 | `searchPages(docId, options)`              | Judge one document's pages against questions    |
@@ -101,11 +104,11 @@ const search = new PageSearchClient(); // Reads PAGEINDEX_API_KEY
 const { doc_id } = await search.upload({ path: './report.pdf' });
 
 // Search one document's pages
-const one = await search.search('What was revenue in 2024?', { document: doc_id });
+const one = await search.search('What was revenue in 2024?', { docId: doc_id });
 
 // Search across documents: a collection's, a folder's, or all of yours
 const many = await search.search(['What was revenue in 2024?'], {
-  collection: 'collection-id',
+  collectionId: 'collection-id',
   maxDocuments: 3,
   includeText: true,
 });
@@ -327,13 +330,15 @@ try {
 | 429 | `RATE_LIMITED` | Too many requests, after the SDK's retries |
 | 404 | `NOT_FOUND` | The document, collection or job does not exist |
 | 409 | `INTERNAL_ERROR` | The document is still processing, or the job has already ended. Read `statusCode`, not `code` |
+| (none) | `INTERNAL_ERROR` | A job failed, or was not done within `timeout` |
 | (none) | `INVALID_INPUT` | The SDK refused the arguments before it sent a request |
 
 An MCP tool (`client.tools`) that fails for want of credits or for too many requests rejects with `USAGE_LIMIT_REACHED` and `statusCode` 402, or `RATE_LIMITED` and 429, as a REST call does. `details.open_url` links to the billing page.
 
 The SDK retries as the Python SDK does:
 
-- A REST request that gets 408, 409, 429 or 5xx is sent up to two more times. The SDK waits the server's `Retry-After` (up to 60 s), or 1 s and then 2 s.
+- A REST request that gets 408, 429 or 5xx is sent up to two more times. The SDK waits the server's `Retry-After` (up to 60 s), or 1 s and then 2 s. A 409 is never sent again: the document is still processing.
+- While a job is waited for, a failed read of it is tried again. The third failed read in a row rejects, and a 401, 403 or 404 rejects at once.
 - A POST carries no idempotency key, so it is sent again only after a 429, or when it never reached the server. A search or an extract job is never started twice.
 - An MCP request that gets 429 or 5xx is sent up to three more times, after 0, 2 and 4 s.
 - A 402 is never retried: add credits, then call again. Across documents, a search that runs out of credits part-way rejects, and the searches it already ran are charged.

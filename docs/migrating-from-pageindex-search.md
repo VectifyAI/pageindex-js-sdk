@@ -41,12 +41,12 @@ In the new column, `client` is a `PageSearchClient`, and `client.documents` is i
 | `@pageindex/search` | `@pageindex/sdk` | Notes |
 | --- | --- | --- |
 | `client.documents.upload("report.pdf", options)` | `client.upload({ path: "report.pdf" }, options)` | A string is not a path. Pass `{ path }`, bytes, or a `Blob`. `filename` is `fileName`. The default `timeout` is 30 minutes, not 5. |
-| `client.search(questions, { document })` | `client.search(questions, { document })` | `document` is an ID. A `Document` object is not accepted. |
-| `client.search(questions, { documentIds, collection, filter, maxDocuments, documentTopK })` | `client.search(questions, { documents, collection, filter, maxDocuments, documentTopK })` | `documentIds` is `documents`. `folder` and `recursive` are new. |
-| `client.documents.search(questions, options)` | `client.searchDocuments(questions, options)` | |
+| `client.search(questions, { document })` | `client.search(questions, { docId })` | `document` is `docId`, an ID. A `Document` object is not accepted. |
+| `client.search(questions, { documentIds, collection, filter, maxDocuments, documentTopK })` | `client.search(questions, { docId, collectionId, filter, maxDocuments, documentTopK })` | `documentIds` is `docId`, and `collection` is `collectionId`. `folderId` and `recursive` are new. |
+| `client.documents.search(questions, options)` | `client.searchDocuments(questions, options)` | `documentIds` is `docId`, and `collection` is `collectionId`. |
 | `client.documents.get(id)` | `client.documents.api.getDocument(id)` | |
 | `client.documents.wait(id)` | `client.documents.api.waitDocument(id)` | |
-| `client.documents.list(options)` | `client.documents.api.listDocuments({ limit, offset })` | Pages by `offset`. A list is not an async iterator. For one collection, use `client.documents.tools.browseDocuments({ collection })` with the collection's name. |
+| `client.documents.list(options)` | `client.documents.api.listDocuments({ limit, offset })` | Pages by `offset`. A list is not an async iterator. For one collection, pass `collectionId`. |
 | `client.documents.delete(id)` | `client.documents.api.deleteDocument(id)` | |
 | `client.documents.pages(id, pages)` | `client.documents.tools.getPageContent(...)` | An MCP tool. It addresses a document by its path, or by its collection and name. |
 | `client.documents.pageImage(id, page)` | `client.documents.tools.viewPages(...)`, `zoomPage(...)` | MCP tools. They return pictures of pages. |
@@ -54,13 +54,14 @@ In the new column, `client` is a `PageSearchClient`, and `client.documents` is i
 | `client.documents.makeOutline(id)` | `client.documents.api.buildOutline(id)` | |
 | `client.collections.create(name)` | `client.documents.api.createCollection({ name })` | |
 | `client.collections.list()` | `client.documents.api.listCollections()` | Returns all collections at once. |
+| `client.collections.get(collection)` | `client.documents.api.getCollection(id)` | |
 | `client.collections.delete(collection)` | `client.documents.api.deleteCollection(id)` | Deletes the documents in the collection too. |
 | `client.tools(options)` | `client.documents.tools` | MCP tools, not tool definitions for your model. |
 
 These methods have no replacement yet. If you use them, keep `@pageindex/search` for them:
 
 - `client.documents.update()`, `client.documents.schema()`, `client.documents.bookmarks()`
-- `client.collections.get()`, `rename()`, `add()`, `remove()`, `schema()`, `outlines()`
+- `client.collections.rename()`, `add()`, `remove()`, `schema()`, `outlines()`
 - `client.usage()`, `client.outlines()`, `client.citations()`
 
 ## Result fields
@@ -83,7 +84,7 @@ The results have the same structure: one entry for each question, with the docum
 
 - Across documents, `@pageindex/search` ran the search on the server. `PageSearchClient` finds the documents first, then searches the pages of each document. The result is the same.
 - `@pageindex/search` sent an `Idempotency-Key` and retried a failed search. `PageSearchClient` sends no idempotency key, so it sends a search again only after a 429, or when the search never reached the server. If you retry a search yourself, the second search is charged too.
-- `@pageindex/search` retried a request that failed with a network error or with status 429, 500, 502, 503 or 504. `@pageindex/sdk` retries a GET, PUT or DELETE request that fails with a network error or with status 408, 409, 429 or 5xx, up to two times. It retries a POST only after a 429.
+- `@pageindex/search` retried a request that failed with a network error or with status 429, 500, 502, 503 or 504. `@pageindex/sdk` retries a GET, PUT or DELETE request that fails with a network error or with status 408, 429 or 5xx, up to two times. It retries a POST only after a 429.
 
 ## Errors
 
