@@ -37,8 +37,8 @@ function connectFailure(code: string) {
 }
 
 describe("fetchWithRetry, REST", () => {
-  it("resends a GET after 408, 409, 429 and 5xx, twice at most", async () => {
-    let sent = replies(503, 409, 200);
+  it("resends a GET after 408, 429 and 5xx, twice at most", async () => {
+    let sent = replies(503, 408, 200);
     expect((await fetchWithRetry("https://api.test/x")).status).toBe(200);
     expect(sent).toHaveLength(3);
 
@@ -50,6 +50,15 @@ describe("fetchWithRetry, REST", () => {
     sent = replies(402);
     expect((await fetchWithRetry("https://api.test/x")).status).toBe(402);
     expect(sent).toHaveLength(1);
+  });
+
+  it("sends a request answered with 409 once: the conflict is the answer", async () => {
+    for (const method of ["GET", "PUT", "DELETE"]) {
+      const sent = replies(409, 200);
+      const response = await fetchWithRetry("https://api.test/x", { method });
+      expect(response.status).toBe(409);
+      expect(sent).toEqual([method]);
+    }
   });
 
   it("resends a POST only on a 429, or when it never connected", async () => {

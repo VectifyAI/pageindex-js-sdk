@@ -431,6 +431,104 @@ describe("pageImage", () => {
 
     await expect(api().pageImage("pi-1", 99)).rejects.toMatchObject({
       code: "NOT_FOUND",
+      statusCode: 404,
     });
+  });
+});
+
+describe("folders and collections", () => {
+  it("deletes a folder, with the counts the server gives", async () => {
+    const deleted = {
+      folder_id: "f/1",
+      deleted: true,
+      deleted_documents: 2,
+      deleted_folders: 1,
+      surviving_folders: 0,
+    };
+    const sent = serve(() => deleted);
+    expect(await api().deleteFolder("f/1")).toEqual(deleted);
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["DELETE", "/folder/f%2F1/"],
+    ]);
+  });
+
+  it("adds up a delete's counts when a server error cut it short", async () => {
+    const answers: unknown[] = [
+      [500, { detail: { deleted_documents: 3, deleted_folders: 1 } }],
+      { folder_id: "f-1", deleted: true, deleted_documents: 2 },
+    ];
+    let sent = serve(() => answers.shift());
+    expect(await api().deleteFolder("f-1")).toEqual({
+      folder_id: "f-1",
+      deleted: true,
+      deleted_documents: 5,
+      deleted_folders: 1,
+    });
+    expect(sent).toHaveLength(2);
+
+    sent = serve(() => [500, { detail: { deleted_documents: 1 } }]);
+    const failed = await api()
+      .deleteCollection("c-1")
+      .catch((e) => e);
+    expect(sent).toHaveLength(3);
+    expect(failed).toBeInstanceOf(PageIndexError);
+    expect(failed.statusCode).toBe(500);
+    expect(failed.message).toMatch('Over 3 tries: {"deleted_documents":3}.');
+
+    // A document still processing: the 409 is the answer, sent once.
+    sent = serve(() => [409, { detail: "A document is still processing." }]);
+    const busy = await api()
+      .deleteCollection("c-1")
+      .catch((e) => e);
+    expect(busy.statusCode).toBe(409);
+    expect(sent).toHaveLength(1);
+  });
+
+  it("finds a collection by its ID, and its ID by its name in any case", async () => {
+    const collections = [
+      { id: "c-1", name: "Annual Reports", description: null },
+      { id: "c-2", name: "Invoices", description: null },
+    ];
+    serve(() => ({ collections, total: 2 }));
+    expect(await api().getCollectionId(" annual reports ")).toBe("c-1");
+    expect(await api().getCollection("c-2")).toEqual(collections[1]);
+    await expect(api().getCollectionId("Receipts")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      statusCode: 404,
+    });
+    await expect(api().getCollection("c-3")).rejects.toMatchObject({
+      code: "NOT_FOUND",
+      statusCode: 404,
+    });
+  });
+
+  it("lists a collection's documents, by their metadata too", async () => {
+    const sent = serve(() => ({ documents: [], total: 0, limit: 50, offset: 0 }));
+    await api("f-scope").listDocuments({
+      collectionId: "c-1",
+      metadataFilter: { year: 2025 },
+    });
+    await api("f-scope").listDocuments();
+    expect(sent.map((r) => r.path)).toEqual([
+      `/docs?collection_id=c-1&metadata_filter=${encodeURIComponent('{"year":2025}')}`,
+      "/docs?folder_id=f-scope",
+    ]);
+  });
+});
+
+describe("searchDocuments and the folder scope", () => {
+  it("searches the folder scope's documents when no other scope is named", async () => {
+    const sent = serve(() => ({ id: "s", results: [] }));
+    const scoped = api("f-scope");
+    await scoped.searchDocuments({ questions: ["q"] });
+    await scoped.searchDocuments({ questions: ["q"], collectionId: "c-1" });
+    await scoped.searchDocuments({ questions: ["q"], documentIds: ["a"] });
+    await scoped.searchDocuments({ questions: ["q"], folderId: "f-2" });
+    expect(sent.map((r) => r.json?.folder_id)).toEqual([
+      "f-scope",
+      undefined,
+      undefined,
+      "f-2",
+    ]);
   });
 });

@@ -6,11 +6,19 @@ import type {
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
-import { type FileInput, readFileInput, sleep } from "./internal.js";
+import {
+  type FileInput,
+  readFileInput,
+  sleep,
+  targetPagesOf,
+} from "./internal.js";
 import {
   collectionIdOf,
+  collectionOf,
   failedOrDeleted,
+  refusedRead,
   storedDocumentOf,
+  warnJobFileStoredAs,
 } from "./page-extract.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
@@ -22,7 +30,7 @@ const POLL_INTERVAL = 1000;
 
 /**
  * The types, by name: `{ name: description }` (a description may be
- * `null`), a list of names or of `{ name, description }`, or one name.
+ * `null`), a list of names, one name, or a list of `{ name, description }`.
  */
 export type ClassifyTypes =
   | string
@@ -56,6 +64,11 @@ export interface PageClassifyOptions {
    * any collection. Default: `"Page Classify"`.
    */
   collection?: string | null;
+  /**
+   * The ID of the folder a file is uploaded to, in place of `collection`:
+   * naming a collection too is refused.
+   */
+  folderId?: string;
   /** The name to store a file under. Default: the file's own name. */
   fileName?: string;
   signal?: AbortSignal;
@@ -80,10 +93,9 @@ export interface WaitClassifyOptions {
  * job.type; // "invoice"
  * ```
  *
- * A file is uploaded to the "Page Classify" collection, with no outline index
- * built. The documents are the ones `PageIndexClient`, `PageSearchClient` and
- * `PageExtractClient` see with the same key; `client.documents` is that
- * `PageIndexClient`.
+ * A file is uploaded to the "Page Classify" collection, with no outline
+ * built. The documents are the ones every other client sees with the same
+ * key; `client.documents` is that `PageIndexClient`.
  */
 export class PageClassifyClient {
   readonly documents: PageIndexClient;
@@ -100,14 +112,17 @@ export class PageClassifyClient {
    * @param document The `doc_id` of an uploaded document; one still
    *   processing is waited for first, and with `wait: false` rejects with HTTP
    *   409. Or a file: it is uploaded to `collection` with the job, with no
-   *   outline index built, and kept as a document from then on. Only the
+   *   outline built, and kept as a document from then on. Only the
    *   classification is charged, once the job completes; a job that fails is
    *   not charged, and leaves a file it uploaded as a failed document, with its
    *   name and file but no pages, until you delete it. Uploading the same file
-   *   again uses the stored document; one still processing is waited for,
-   *   with `wait: false` too, until the job starts.
+   *   again uses the stored document, unless it failed: then the file is
+   *   uploaded as a new document, usually under a suffixed name such as
+   *   `name_1.pdf`. A stored document still processing is waited for, with
+   *   `wait: false` too, until the job starts.
    * @param types 1 to 50 types: `{ name: description }`, a list of names,
-   *   or one name. Names and descriptions hold 8,000 characters, all told.
+   *   one name, or a list of `{ name, description }`. Names and descriptions
+   *   hold 8,000 characters, all told.
    * @returns The job. Once completed it has `type` and `confidence`
    *   (`"document"`), or `pages` (`"page"`); a type is `null` for a document
    *   or page of none of the types.
@@ -119,6 +134,7 @@ export class PageClassifyClient {
   ): Promise<ClassifyJob> {
     const api = this.documents.api;
     const configuration = configurationOf(types, options);
+    const collection = collectionOf(options, PAGE_CLASSIFY_COLLECTION);
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
     const remaining = () => Math.max(0, deadline - Date.now());
@@ -138,18 +154,23 @@ export class PageClassifyClient {
       docId = document;
     } else {
       const file = await readFileInput(document, options.fileName);
-      const collection =
-        options.collection === undefined
-          ? PAGE_CLASSIFY_COLLECTION
-          : options.collection;
       for (let last = false; ; last = true) {
         const sent = await this.send(
           file,
           collection,
+          options.folderId,
           configuration,
           options.signal,
         );
-        if ("id" in sent) return finish(sent);
+        if ("id" in sent) {
+          await warnJobFileStoredAs(
+            api,
+            file.fileName,
+            sent.doc_id,
+            options.signal,
+          );
+          return finish(sent);
+        }
         // The file is stored already, and its document still processing.
         try {
           await api.waitDocument(sent.doc_id, {
@@ -225,6 +246,7 @@ export class PageClassifyClient {
   private async send(
     file: { blob: Blob; fileName: string },
     collection: string | null,
+    folderId: string | undefined,
     configuration: ClassifyConfiguration,
     signal?: AbortSignal,
   ): Promise<ClassifyJob | { doc_id: string }> {
@@ -234,6 +256,7 @@ export class PageClassifyClient {
         file: file.blob,
         fileName: file.fileName,
         collectionId: await collectionIdOf(api, this.collections, collection),
+        folderId,
         configuration,
         signal,
       });
@@ -265,19 +288,22 @@ export class PageClassifyClient {
   ): Promise<ClassifyJob> {
     const api = this.documents.api;
     let current = job;
+    let pollFailures = 0;
     while (current.status === "pending" || current.status === "running") {
       if (Date.now() > deadline) {
         throw new PageIndexError(
           `Classify job ${current.id} is still ${current.status} after ${Math.round(timeout / 1000)}s. It goes on running in the cloud: read it with getClassify(jobId).`,
-          undefined,
+          "INTERNAL_ERROR",
           { job: current },
         );
       }
       await sleep(POLL_INTERVAL, signal);
       try {
         current = await api.getClassify(current.id, signal);
+        pollFailures = 0;
       } catch (error) {
         if (signal?.aborted) throw error;
+        if (++pollFailures < 3 && !refusedRead(error)) continue;
         throw new PageIndexError(
           `Could not read classify job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getClassify(jobId).`,
           error instanceof PageIndexError ? error.code : undefined,
@@ -289,7 +315,7 @@ export class PageClassifyClient {
     if (current.status !== "completed") {
       throw new PageIndexError(
         `Classify job ${current.id} ${current.status}${current.error_message ? `: ${current.error_message}` : "."}`,
-        undefined,
+        "INTERNAL_ERROR",
         { job: current },
       );
     }
@@ -297,7 +323,7 @@ export class PageClassifyClient {
     if (current.failed_pages?.length) {
       throw new PageIndexError(
         `Classify job ${current.id} has pages it could not read: ${current.failed_pages.join(", ")}. Its result leaves them out: read it with getClassify(jobId).`,
-        undefined,
+        "INTERNAL_ERROR",
         { job: current },
       );
     }
@@ -330,6 +356,15 @@ function typesOf(types: ClassifyTypes): ClassifyType[] {
   }
   // One name is one type: a string is not spread into its letters.
   const listed = typeof types === "string" ? [types] : types;
+  if (
+    !Array.isArray(listed) &&
+    Object.keys(listed).some((key) => key === "name" || key === "description")
+  ) {
+    throw new PageIndexError(
+      'types { name: ... } could be one type or types named "name" or "description": pass one type in a list, [{ name: ..., description: ... }], and a type with such a name as [{ name: "name", description: ... }].',
+      "INVALID_INPUT",
+    );
+  }
   const named = Array.isArray(listed)
     ? listed.map((c) => (typeof c === "string" ? { name: c } : c))
     : Object.entries(listed).map(([name, description]) =>
@@ -348,24 +383,4 @@ function typesOf(types: ClassifyTypes): ClassifyType[] {
     );
   }
   return named;
-}
-
-function targetPagesOf(pages: NonNullable<PageClassifyOptions["pages"]>) {
-  const page = (n: unknown): n is number =>
-    Number.isInteger(n) && Number(n) > 0;
-  if (typeof pages === "string" && pages.trim()) return pages.trim();
-  if (page(pages)) return String(pages);
-  if (
-    Array.isArray(pages) &&
-    pages.length === 2 &&
-    page(pages[0]) &&
-    page(pages[1]) &&
-    pages[0] <= pages[1]
-  ) {
-    return `${pages[0]}-${pages[1]}`;
-  }
-  throw new PageIndexError(
-    `pages must be a page number from 1, a range such as [3, 9], or a string such as "3-9", not ${JSON.stringify(pages)}.`,
-    "INVALID_INPUT",
-  );
 }

@@ -48,6 +48,7 @@ describe("PageSplitClient.split", () => {
     const sent = replies(
       collections,
       { id: "spl_1", status: "pending", doc_id: "pi-1" },
+      { id: "pi-1", name: "returns.pdf", status: "processing" },
       { id: "spl_1", status: "running", doc_id: "pi-1" },
       done,
     );
@@ -63,9 +64,11 @@ describe("PageSplitClient.split", () => {
     );
 
     expect(job).toEqual(done);
+    // The document's stored name is read once the job has started.
     expect(sent.map((r) => [r.method, r.path])).toEqual([
       ["GET", "/collections/"],
       ["POST", "/split/"],
+      ["GET", "/doc/pi-1/metadata"],
       ["GET", "/split/spl_1/"],
       ["GET", "/split/spl_1/"],
     ]);
@@ -258,5 +261,80 @@ describe("PageIndexApi.createSplit", () => {
       expect(error.code).toBe("INVALID_INPUT");
     }
     expect(sent).toHaveLength(0);
+  });
+});
+
+describe("PageSplitClient folders and job reads", () => {
+  const pending = { id: "spl_1", status: "pending", doc_id: "pi-1" };
+  const failed = [500, { detail: "Server error." }];
+
+  it("keeps a file in the folder named, and warns when it is stored under another name", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    try {
+      const sent = replies(pending, {
+        id: "pi-1",
+        name: "returns_1.pdf",
+        status: "processing",
+      });
+      await client().split(pdf, ["Form 1040"], {
+        folderId: "f-1",
+        fileName: "returns.pdf",
+        wait: false,
+      });
+      expect(sent.map((r) => [r.method, r.path])).toEqual([
+        ["POST", "/split/"],
+        ["GET", "/doc/pi-1/metadata"],
+      ]);
+      const { configuration, ...form } = sent[0]?.form ?? {};
+      expect(form).toEqual({ folder_id: "f-1" });
+      expect(warn).toHaveBeenCalledWith(
+        'Document "returns.pdf" was stored as "returns_1.pdf".',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+
+    const both = await client()
+      .split(pdf, ["Form 1040"], { folderId: "f-1", collection: "Returns" })
+      .catch((e) => e);
+    expect(both.code).toBe("INVALID_INPUT");
+  });
+
+  it("reads a job again after a failed read: gives up on the third in a row, or at once on a 404", async () => {
+    let sent = replies(pending, failed, failed, failed, {
+      ...pending,
+      status: "completed",
+      documents: [],
+    });
+    expect((await client().split("pi-1")).status).toBe("completed");
+    expect(sent).toHaveLength(5);
+
+    sent = serve(({ method }) => (method === "POST" ? pending : failed));
+    const failing = await client()
+      .split("pi-1")
+      .catch((e) => e);
+    expect(failing.message).toMatch("read split job spl_1");
+    expect(failing.statusCode).toBe(500);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(9);
+
+    sent = serve(({ method }) =>
+      method === "POST" ? pending : [404, { detail: "Job not found." }],
+    );
+    const gone = await client()
+      .split("pi-1")
+      .catch((e) => e);
+    expect(gone.statusCode).toBe(404);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
+  });
+
+  it("gives a job that failed or ran out of time an error code", async () => {
+    replies(pending, { ...pending, status: "failed" });
+    await expect(client().split("pi-1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+    });
+    serve(() => ({ ...pending, status: "running" }));
+    await expect(
+      client().waitSplit("spl_1", { timeout: -1 }),
+    ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
   });
 });

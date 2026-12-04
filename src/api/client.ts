@@ -1,12 +1,13 @@
 import { PageIndexError, type PageIndexErrorCode } from "../errors.js";
-import { sleep } from "../internal.js";
-import { fetchWithRetry } from "../retry.js";
+import { sleep, warnStoredAs } from "../internal.js";
+import { REST_RETRY, type RetryPolicy, fetchWithRetry } from "../retry.js";
 import type {
   BuildOutlineResponse,
   ChatCompletionChunk,
   ChatCompletionsParams,
   ChatCompletionsResponse,
   ClassifyJob,
+  Collection,
   CreateClassifyOptions,
   CreateCollectionOptions,
   CreateCollectionResponse,
@@ -17,6 +18,7 @@ import type {
   DeleteCollectionResponse,
   DeleteDocumentResponse,
   DeleteExtractResponse,
+  DeleteFolderResponse,
   ExtractJob,
   GetDocumentMetadataResponse,
   GetOutlineResponse,
@@ -41,6 +43,12 @@ import type {
 } from "./types.js";
 
 const DEFAULT_DOCUMENT_TIMEOUT = 1_800_000;
+
+/** REST_RETRY without 5xx: a delete sends that again itself, to add up its counts. */
+const DELETE_RETRY: RetryPolicy = {
+  ...REST_RETRY,
+  statuses: (status) => status === 408 || status === 429,
+};
 
 export interface PageIndexApiConfig {
   apiUrl: string;
@@ -91,7 +99,12 @@ export class PageIndexApi {
     if (options?.extract !== undefined) {
       formData.append("extract", JSON.stringify(options.extract));
     }
-    return this.requestMultipart<SubmitDocumentResponse>("/doc/", formData);
+    const result = await this.requestMultipart<SubmitDocumentResponse>(
+      "/doc/",
+      formData,
+    );
+    warnStoredAs(fileName, result.name);
+    return result;
   }
 
   /**
@@ -309,14 +322,26 @@ export class PageIndexApi {
     if (options?.offset !== undefined) {
       params.set("offset", String(options.offset));
     }
-    const folderId = options?.folderId ?? this.folderScope;
+    const folderId =
+      options?.folderId ??
+      (options?.collectionId === undefined ? this.folderScope : undefined);
     if (folderId) {
       params.set("folder_id", folderId);
+    }
+    if (options?.collectionId !== undefined) {
+      params.set("collection_id", options.collectionId);
+    }
+    if (options?.metadataFilter !== undefined) {
+      params.set("metadata_filter", JSON.stringify(options.metadataFilter));
     }
     const qs = params.toString();
     return this.request<ListDocumentsResponse>(`/docs${qs ? `?${qs}` : ""}`);
   }
 
+  /**
+   * Deletes a document. One still queued or processing is refused with
+   * HTTP 409: delete it once it has finished.
+   */
   async deleteDocument(docId: string): Promise<DeleteDocumentResponse> {
     return this.request<DeleteDocumentResponse>(
       `/doc/${encodeURIComponent(docId)}/`,
@@ -325,8 +350,9 @@ export class PageIndexApi {
   }
 
   /**
-   * One page, 1-based, as JPEG bytes. A page the document has no image for
-   * (out of range, or not rendered) is refused with `NOT_FOUND`.
+   * One page, 1-based, as JPEG bytes. A page past the document's end is
+   * refused with HTTP 422, and one with no image rendered with `NOT_FOUND`
+   * (404).
    */
   async pageImage(
     docId: string,
@@ -344,6 +370,8 @@ export class PageIndexApi {
       throw new PageIndexError(
         `Document ${docId} has no image for page ${page}.`,
         "NOT_FOUND",
+        undefined,
+        404,
       );
     }
     // a presigned URL: the API key stays off it
@@ -380,8 +408,43 @@ export class PageIndexApi {
     return this.request<ListFoldersResponse>(`/folders/${qs ? `?${qs}` : ""}`);
   }
 
+  /** Deletes a folder, with every document and subfolder in it. */
+  async deleteFolder(folderId: string): Promise<DeleteFolderResponse> {
+    return this.deleteCounted<DeleteFolderResponse>(
+      `/folder/${encodeURIComponent(folderId)}/`,
+      ["deleted_documents", "deleted_folders"],
+    );
+  }
+
   async listCollections(): Promise<ListCollectionsResponse> {
     return this.request<ListCollectionsResponse>("/collections/");
+  }
+
+  /** One collection, as `listCollections()` gives it; `NOT_FOUND` (404) if there is none. */
+  async getCollection(collectionId: string): Promise<Collection> {
+    const { collections } = await this.listCollections();
+    const found = collections.find((c) => c.id === collectionId);
+    if (found) return found;
+    throw new PageIndexError(
+      `Collection not found: ${collectionId}`,
+      "NOT_FOUND",
+      undefined,
+      404,
+    );
+  }
+
+  /** A collection's ID by its name, in any case; `NOT_FOUND` (404) if none has it. */
+  async getCollectionId(name: string): Promise<string> {
+    const { collections } = await this.listCollections();
+    const wanted = name.trim().toLowerCase();
+    const found = collections.find((c) => c.name.toLowerCase() === wanted);
+    if (found) return found.id;
+    throw new PageIndexError(
+      `No collection named '${name}' found.`,
+      "NOT_FOUND",
+      undefined,
+      404,
+    );
   }
 
   async createCollection(
@@ -393,13 +456,17 @@ export class PageIndexApi {
     });
   }
 
-  /** Deletes a collection and every document in it. */
+  /**
+   * Deletes a collection and every document in it. A document still queued
+   * or processing stays, with the collection, while the rest is deleted, and
+   * the call is refused with HTTP 409: call again once it has finished.
+   */
   async deleteCollection(
     collectionId: string,
   ): Promise<DeleteCollectionResponse> {
-    return this.request<DeleteCollectionResponse>(
+    return this.deleteCounted<DeleteCollectionResponse>(
       `/collection/${encodeURIComponent(collectionId)}/`,
-      { method: "DELETE" },
+      ["deleted_documents"],
     );
   }
 
@@ -441,7 +508,12 @@ export class PageIndexApi {
         questions: options.questions,
         document_ids: options.documentIds,
         collection_id: options.collectionId,
-        folder_id: options.folderId,
+        folder_id:
+          options.folderId ??
+          (options.documentIds === undefined &&
+          options.collectionId === undefined
+            ? this.folderScope
+            : undefined),
         recursive: options.recursive ?? false,
         metadata_filter: options.metadataFilter,
         top_k: options.topK,
@@ -630,6 +702,47 @@ export class PageIndexApi {
       },
     });
     return this.handleResponse<T>(response);
+  }
+
+  /**
+   * A DELETE that a server error may cut short, part done: the server asks
+   * for it again, so it is sent again here, its counts added up over the tries.
+   */
+  private async deleteCounted<T>(path: string, counted: string[]): Promise<T> {
+    const done: Record<string, number> = Object.fromEntries(
+      counted.map((key) => [key, 0]),
+    );
+    for (let attempt = 0; ; attempt++) {
+      const response = await fetchWithRetry(
+        `${this.baseUrl}${path}`,
+        { method: "DELETE", headers: { api_key: this.apiKey } },
+        DELETE_RETRY,
+      );
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => ({}))) as Record<string, unknown>;
+      const counts = response.ok ? body : body?.detail;
+      if (counts && typeof counts === "object") {
+        for (const key of counted) {
+          const n = (counts as Record<string, unknown>)[key];
+          if (typeof n === "number") done[key] = (done[key] ?? 0) + n;
+        }
+      }
+      if (response.ok) return { ...body, ...done } as T;
+      if (response.status < 500 || attempt === REST_RETRY.retries) {
+        try {
+          await this.handleResponse(response);
+        } catch (error) {
+          if (attempt > 0 && error instanceof PageIndexError) {
+            error.message = `${error.message.replace(/\.?$/, ".")} Over ${attempt + 1} tries: ${JSON.stringify(done)}.`;
+          }
+          throw error;
+        }
+      }
+      await response.body?.cancel().catch(() => {});
+      await sleep(REST_RETRY.delay(attempt, response));
+    }
   }
 
   /** A JSON request; fields set to `undefined` are left out. */
