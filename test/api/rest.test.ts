@@ -53,8 +53,12 @@ describe("submitDocument", () => {
     const sent = serve(() => ({ doc_id: "pi-1" }));
     await api().submitDocument(new Uint8Array([1]), "a.pdf", {
       outlineStructure: "hierarchical",
+      tier: "pro",
     });
-    expect(sent[0]?.form).toEqual({ outline_structure: "hierarchical" });
+    expect(sent[0]?.form).toEqual({
+      outline_structure: "hierarchical",
+      tier: "pro",
+    });
   });
 
   it("sends an extraction to start with the upload", async () => {
@@ -228,6 +232,7 @@ describe("collections and outlines", () => {
     await client.deleteCollection("c/1");
     await client.buildOutline("pi-1");
     await client.buildOutline("pi-1", "hierarchical");
+    await client.buildOutline("pi-1", undefined, { tier: "pro" });
     await client.buildOutlineIndex("pi-1");
     await client.getOutline("pi-1");
     await client.getOutline("pi-1", { format: "text" });
@@ -239,12 +244,89 @@ describe("collections and outlines", () => {
       ["DELETE", "/collection/c%2F1/", undefined],
       ["POST", "/doc/pi-1/index", undefined],
       ["POST", "/doc/pi-1/index", { outline_structure: "hierarchical" }],
+      ["POST", "/doc/pi-1/index", { tier: "pro" }],
       ["POST", "/doc/pi-1/index", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
       ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
     ]);
+  });
+
+  it("gives a hierarchical outline as the flat one, and refuses a flat one as hierarchical", async () => {
+    const outline = [
+      { title: "Our Company", level: 1, page: 4 },
+      { title: "Our  Markets", level: 2, page: 5 },
+      { title: "Data Center", level: 2, page: 5 },
+    ];
+    let sent = serve(() => ({
+      doc_id: "pi-1",
+      outline_structure: "hierarchical",
+      tier: "standard",
+      result: { pages: 9, outline },
+    }));
+    const flat = await api().getOutline("pi-1", { outlineStructure: "flat" });
+    expect(flat.outline_structure).toBe("flat");
+    expect(flat.result?.outline[0]).toEqual({ title: "Our Company", page: 4 });
+    const text = await api().getOutline("pi-1", {
+      outlineStructure: "flat",
+      format: "text",
+    });
+    expect(text.result?.outline).toBe(
+      "p.4 Our Company\np.5 Our Markets|Data Center",
+    );
+    const nested = await api().getOutline("pi-1", {
+      outlineStructure: "hierarchical",
+      format: "text",
+    });
+    expect(nested.result?.outline).toBe(
+      "Our Company p.4\n    Our Markets p.5\n    Data Center p.5",
+    );
+    // The JSON is fetched and rendered here, to strip the levels first.
+    expect(sent.map((r) => r.path)).toEqual(
+      Array(3).fill("/doc/pi-1/?type=outline"),
+    );
+
+    sent = serve(() => ({
+      doc_id: "pi-1",
+      outline_structure: "flat",
+      result: { pages: 9, outline: [] },
+    }));
+    await expect(
+      api().getOutline("pi-1", { outlineStructure: "hierarchical" }),
+    ).rejects.toThrow('buildOutline(docId, "hierarchical")');
+  });
+});
+
+describe("outline jobs", () => {
+  it("sends a PDF with its job, reads it as text, and deletes it", async () => {
+    const sent = serve((r) =>
+      r.method === "POST"
+        ? [202, { id: "otl_1", status: "pending" }]
+        : { id: "otl_1", deleted: true },
+    );
+    const client = api("f-scope");
+    const job = await client.createOutline({
+      file: new Blob([new Uint8Array([1, 2])]),
+      outlineStructure: "hierarchical",
+      tier: "pro",
+    });
+    expect(job.id).toBe("otl_1");
+    await client.getOutlineJob("otl_1");
+    await client.getOutlineJob("otl_1", { format: "text" });
+    await client.deleteOutlineJob("otl_1");
+    expect(sent.map((r) => [r.method, r.path, r.form])).toEqual([
+      [
+        "POST",
+        "/outline/",
+        { outline_structure: "hierarchical", tier: "pro" },
+      ],
+      ["GET", "/outline/otl_1/", undefined],
+      ["GET", "/outline/otl_1/?format=text", undefined],
+      ["DELETE", "/outline/otl_1/", undefined],
+    ]);
+    // No folder scope: the PDF is not kept as a document.
+    expect(sent[0]?.file).toEqual({ name: "document.pdf", size: 2 });
   });
 });
 
@@ -342,6 +424,26 @@ describe("waitOutline", () => {
       outline_structure: "hierarchical",
     });
     expect(sent).toHaveLength(3);
+  });
+
+  it("takes an outline of the tier asked for or a higher one", async () => {
+    let tier: string | null = "standard";
+    serve(() => ({
+      doc_id: "pi-1",
+      index_status: "completed",
+      outline_structure: "flat",
+      tier,
+    }));
+    await expect(
+      api().waitOutline("pi-1", "flat", { tier: "lite" }),
+    ).resolves.toMatchObject({ tier: "standard" });
+    await expect(
+      api().waitOutline("pi-1", "flat", { tier: "pro" }),
+    ).rejects.toThrow("not pro");
+    tier = null;
+    await expect(
+      api().waitOutline("pi-1", undefined, { tier: "lite" }),
+    ).rejects.toThrow("of tier none");
   });
 
   it("rejects at once when the document has no outline being built", async () => {

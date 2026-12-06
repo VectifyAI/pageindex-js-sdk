@@ -14,16 +14,18 @@ export interface SubmitDocumentOptions {
    */
   index?: boolean;
   /**
-   * The outline the upload builds: `"flat"` lists the headings at one level,
-   * at $1 per 1,000 pages; `"hierarchical"` nests them, each with its
-   * `level`, at $2. Without it, the upload builds a flat outline. A file that
-   * is stored already gets the outline named, as `buildOutline()` gives it:
-   * named `"flat"`, a stored Flash tree becomes a flat outline, charged.
+   * The outline the upload builds: `"flat"` lists the headings at one level;
+   * `"hierarchical"` nests them, each with its `level`. Without it, or
+   * `tier`, the upload builds a flat standard outline. A file that is stored
+   * already gets the outline named, as `buildOutline()` gives it: named
+   * `"flat"`, a stored Flash tree becomes a flat outline, charged.
    * `waitOutline()` waits until it is built. With `index: false` the upload
    * rejects with status 400, unless the collection it goes to builds outlines
    * and the upload starts no `extract` job.
    */
   outlineStructure?: OutlineStructure;
+  /** What finds the outline's headings: see `OutlineTier`. Default: `"standard"`. */
+  tier?: OutlineTier;
   /**
    * With a PDF and `index: false`: an extract job's configuration, as
    * `createExtract()` takes it. The job starts on the document, its id is the
@@ -143,6 +145,26 @@ export type BuildOutlineIndexResponse = BuildOutlineResponse;
 /** `"flat"` lists an outline's headings at one level; `"hierarchical"` nests them, each with its level. A hierarchical outline serves as the flat one. */
 export type OutlineStructure = "flat" | "hierarchical";
 
+/**
+ * What finds an outline's headings. `"lite"`, flat only, reads the PDF's text
+ * layer with Flash and no model, at $0.50 per 1,000 pages. `"standard"`, a
+ * model reading each page, at $1 flat and $2 hierarchical. `"pro"`, our most
+ * accurate model, at $3 flat and $5 hierarchical. An outline serves one of its
+ * tier or a lower one; a build costs its price less what the document paid
+ * for the outline it has.
+ */
+export type OutlineTier = "lite" | "standard" | "pro";
+
+export interface BuildOutlineOptions {
+  /** Default: `"standard"`. */
+  tier?: OutlineTier;
+}
+
+export interface WaitOutlineOptions extends WaitDocumentOptions {
+  /** Rejects unless the outline built is of this tier or a higher one. */
+  tier?: OutlineTier;
+}
+
 /** A heading of an outline, in reading order. `level` is 1 for a top heading; a flat outline has none. */
 export interface OutlineHeading {
   title: string;
@@ -159,6 +181,8 @@ export interface GetOutlineResponse {
   result?: { pages: number; outline: OutlineHeading[] } | null;
   /** Which outline `result` is; `null` for a Flash or v1 tree. After a failed build, the document keeps the outline it had. */
   outline_structure?: OutlineStructure | null;
+  /** The outline's tier; `null` for a Flash or v1 tree. */
+  tier?: OutlineTier | null;
 }
 
 export interface GetOutlineOptions {
@@ -170,6 +194,13 @@ export interface GetOutlineOptions {
    * `Our Company p.4`.
    */
   format?: "json" | "text";
+  /**
+   * The outline to give, in place of the document's own: `"flat"` gives a
+   * hierarchical outline without its levels; `"hierarchical"` rejects for a
+   * document whose outline is flat (`buildOutline(docId, "hierarchical")`
+   * builds it).
+   */
+  outlineStructure?: OutlineStructure;
   signal?: AbortSignal;
 }
 
@@ -471,6 +502,43 @@ export interface ListExtractsResponse {
 }
 
 export interface DeleteExtractResponse {
+  id: string;
+  deleted: true;
+}
+
+/**
+ * An outline job: the outline of a PDF sent with it, which is not kept as a
+ * document. The job and its outline are deleted 24 hours after it ends.
+ * `Outline` is `OutlineHeading[]`, or `string` with `format: "text"`.
+ */
+export interface OutlineJob<Outline = OutlineHeading[]> {
+  id: string;
+  status: "pending" | "running" | "completed" | "failed";
+  outline_structure: OutlineStructure;
+  tier: OutlineTier;
+  created_at: string;
+  updated_at: string;
+  finished_at?: string;
+  /** Present once completed: the page count and the headings. */
+  result?: { pages: number; outline: Outline };
+  /** Present once completed. */
+  usage?: { pages: number; credits: number };
+  /** Present once failed. */
+  error_message?: string;
+}
+
+export interface CreateOutlineOptions {
+  /** The PDF. */
+  file: Blob;
+  fileName?: string;
+  /** Default: `"flat"`. */
+  outlineStructure?: OutlineStructure;
+  /** Default: `"standard"`. */
+  tier?: OutlineTier;
+  signal?: AbortSignal;
+}
+
+export interface DeleteOutlineResponse {
   id: string;
   deleted: true;
 }

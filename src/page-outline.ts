@@ -1,0 +1,220 @@
+import type {
+  DeleteOutlineResponse,
+  OutlineJob,
+  OutlineStructure,
+  OutlineTier,
+} from "./api/types.js";
+import type { PageIndexClient } from "./client.js";
+import { PageIndexError } from "./errors.js";
+import { type FileInput, readFileInput, sleep } from "./internal.js";
+import { type ProductClientConfig, productClient } from "./product-client.js";
+
+const DEFAULT_TIMEOUT = 3_600_000;
+const POLL_INTERVAL = 2000;
+
+export interface PageOutlineOptions {
+  /**
+   * What finds the headings. `"lite"`, flat only, reads the PDF's text layer
+   * with Flash and no model, at $0.50 per 1,000 pages; a scan, which has
+   * none, fails. `"standard"` (the default), a model reading each page, at $1
+   * flat and $2 hierarchical. `"pro"`, our most accurate model, at $3 flat and
+   * $5 hierarchical. A job is charged once its outline is made; one that
+   * fails is not.
+   */
+  tier?: OutlineTier;
+  /**
+   * `"flat"` (the default) lists the headings at one level; `"hierarchical"`
+   * nests them, each with its `level`.
+   */
+  outlineStructure?: OutlineStructure;
+  /**
+   * `"json"` (the default) gives the headings as a list; `"text"` as lines of
+   * text, about half the tokens, as `getOutline()` of `PageIndexApi` gives
+   * them. With `wait: false`, pass it to `waitOutline()` or `getOutline()`.
+   */
+  format?: "json" | "text";
+  /**
+   * Resolve with the job once it is completed (default), up to `timeout`.
+   * Rejects if it failed or is not done in time (it goes on running); read
+   * such a job with `getOutline()`. `false` resolves with the job pending.
+   */
+  wait?: boolean;
+  /** Milliseconds to wait. Default: 3,600,000 (1 hour). */
+  timeout?: number;
+  /** The name to send the file under. Default: the file's own name. */
+  fileName?: string;
+  signal?: AbortSignal;
+}
+
+export interface WaitOutlineJobOptions {
+  format?: "json" | "text";
+  /** Milliseconds to wait. Default: 3,600,000 (1 hour). */
+  timeout?: number;
+  signal?: AbortSignal;
+}
+
+/**
+ * Page Outline: a PDF's outline, its headings in reading order, made
+ * without keeping the PDF as a document.
+ *
+ * ```ts
+ * const client = new PageOutlineClient(); // reads PAGEINDEX_API_KEY
+ * const job = await client.outline({ path: "report.pdf" }, { tier: "pro", format: "text" });
+ * console.log(job.result?.outline);
+ * ```
+ *
+ * The PDF is deleted as the job ends, and the job, with its outline, 24
+ * hours later, or sooner with `deleteOutline()`.
+ */
+export class PageOutlineClient {
+  readonly documents: PageIndexClient;
+
+  constructor(config: ProductClientConfig = {}) {
+    this.documents = productClient(config, "PageOutlineClient");
+  }
+
+  /**
+   * Outlines a PDF.
+   *
+   * @returns The job. Once completed it has `result`, `{ pages, outline }`:
+   *   the page count and the headings, each `{ title, level, page }`, without
+   *   `level` when flat, or with `format: "text"` one string; and `usage`,
+   *   `{ pages, credits }`. Once failed, `error_message`.
+   */
+  outline(
+    file: FileInput,
+    options: PageOutlineOptions & { format: "text" },
+  ): Promise<OutlineJob<string>>;
+  outline(
+    file: FileInput,
+    options?: PageOutlineOptions & { format?: "json" },
+  ): Promise<OutlineJob>;
+  async outline(
+    file: FileInput,
+    options: PageOutlineOptions = {},
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    if (typeof file === "string") {
+      throw new PageIndexError(
+        `outline() takes a file, not a string: pass { path: "${file}" } to send a file on disk.`,
+        "INVALID_INPUT",
+      );
+    }
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT;
+    const deadline = Date.now() + timeout;
+    const { blob, fileName } = await readFileInput(file, options.fileName);
+    const job = await this.documents.api.createOutline({
+      file: blob,
+      fileName,
+      outlineStructure: options.outlineStructure,
+      tier: options.tier,
+      signal: options.signal,
+    });
+    if (options.wait === false) return job;
+    return this.done(job, options.format, deadline, timeout, options.signal);
+  }
+
+  /**
+   * Waits for an outline job, and resolves with it once it is completed.
+   * Rejects if it failed or is not done within `timeout` (it goes on
+   * running).
+   */
+  waitOutline(
+    jobId: string,
+    options: WaitOutlineJobOptions & { format: "text" },
+  ): Promise<OutlineJob<string>>;
+  waitOutline(
+    jobId: string,
+    options?: WaitOutlineJobOptions & { format?: "json" },
+  ): Promise<OutlineJob>;
+  async waitOutline(
+    jobId: string,
+    options: WaitOutlineJobOptions = {},
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    const timeout = options.timeout ?? DEFAULT_TIMEOUT;
+    const deadline = Date.now() + timeout;
+    const job = await this.read(jobId, options.format, options.signal);
+    return this.done(job, options.format, deadline, timeout, options.signal);
+  }
+
+  /**
+   * An outline job, with its outline once it is completed. A job is deleted
+   * 24 hours after it ends: then this rejects with HTTP 404.
+   */
+  getOutline(
+    jobId: string,
+    options: { format: "text" },
+  ): Promise<OutlineJob<string>>;
+  getOutline(jobId: string, options?: { format?: "json" }): Promise<OutlineJob>;
+  getOutline(
+    jobId: string,
+    options: { format?: "json" | "text" } = {},
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    return this.read(jobId, options.format);
+  }
+
+  /**
+   * Deletes an outline job that has ended, and its outline, before the 24
+   * hours are up. One still pending or running rejects with HTTP 409.
+   */
+  deleteOutline(jobId: string): Promise<DeleteOutlineResponse> {
+    return this.documents.api.deleteOutlineJob(jobId);
+  }
+
+  private read(
+    jobId: string,
+    format: "json" | "text" | undefined,
+    signal?: AbortSignal,
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    const api = this.documents.api;
+    return format === "text"
+      ? api.getOutlineJob(jobId, { format, signal })
+      : api.getOutlineJob(jobId, { signal });
+  }
+
+  private async done(
+    job: OutlineJob | OutlineJob<string>,
+    format: "json" | "text" | undefined,
+    deadline: number,
+    timeout: number,
+    signal?: AbortSignal,
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    let current = job;
+    let pollFailures = 0;
+    while (current.status === "pending" || current.status === "running") {
+      if (Date.now() > deadline) {
+        throw new PageIndexError(
+          `Outline job ${current.id} is still ${current.status} after ${Math.round(timeout / 1000)}s. It goes on running in the cloud: read it with getOutline(jobId).`,
+          undefined,
+          { job: current },
+        );
+      }
+      await sleep(POLL_INTERVAL, signal);
+      try {
+        current = await this.read(current.id, format, signal);
+        pollFailures = 0;
+      } catch (error) {
+        if (signal?.aborted) throw error;
+        const status =
+          error instanceof PageIndexError ? error.statusCode : undefined;
+        pollFailures += 1;
+        if (pollFailures < 3 && ![401, 403, 404].includes(status ?? 0)) {
+          continue;
+        }
+        throw new PageIndexError(
+          `Could not read outline job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getOutline(jobId).`,
+          error instanceof PageIndexError ? error.code : undefined,
+          { job: current },
+          status,
+        );
+      }
+    }
+    if (current.status !== "completed") {
+      throw new PageIndexError(
+        `Outline job ${current.id} ${current.status}${current.error_message ? `: ${current.error_message}` : "."}`,
+        undefined,
+        { job: current },
+      );
+    }
+    return current;
+  }
+}

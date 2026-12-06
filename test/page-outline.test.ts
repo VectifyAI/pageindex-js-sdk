@@ -1,0 +1,119 @@
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { PageOutlineClient } from "../src/page-outline.js";
+import { serve } from "./helpers.js";
+
+vi.mock("../src/internal.js", async (original) => ({
+  ...(await original<typeof import("../src/internal.js")>()),
+  sleep: vi.fn(async () => {}),
+}));
+
+function client() {
+  return new PageOutlineClient({ apiKey: "k", apiUrl: "https://api.test" });
+}
+
+const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
+
+afterEach(() => {
+  vi.unstubAllGlobals();
+});
+
+/** Answers in turn, one reply a request. */
+function replies(...answers: unknown[]) {
+  return serve(() => answers.shift());
+}
+
+describe("PageOutlineClient", () => {
+  it("sends a PDF with its job and waits for the outline", async () => {
+    const done = {
+      id: "otl_1",
+      status: "completed",
+      outline_structure: "flat",
+      tier: "pro",
+      result: { pages: 9, outline: "p.4 Our Company" },
+      usage: { pages: 9, credits: 0.027 },
+    };
+    const sent = replies(
+      [202, { id: "otl_1", status: "pending" }],
+      { id: "otl_1", status: "running" },
+      done,
+    );
+
+    const job = await client().outline(pdf, { tier: "pro", format: "text" });
+
+    expect(job).toEqual(done);
+    expect(sent.map((r) => [r.method, r.path, r.form])).toEqual([
+      ["POST", "/outline/", { tier: "pro" }],
+      ["GET", "/outline/otl_1/?format=text", undefined],
+      ["GET", "/outline/otl_1/?format=text", undefined],
+    ]);
+    expect(sent[0]?.file).toEqual({ name: "document.pdf", size: 4 });
+  });
+
+  it("returns the job pending with wait: false", async () => {
+    const sent = replies([202, { id: "otl_1", status: "pending" }]);
+    const job = await client().outline(pdf, { wait: false });
+    expect(job.status).toBe("pending");
+    expect(sent).toHaveLength(1);
+  });
+
+  it("rejects when the job failed, with its error", async () => {
+    replies(
+      [202, { id: "otl_1", status: "pending" }],
+      { id: "otl_1", status: "failed", error_message: "No text layer." },
+    );
+    await expect(client().outline(pdf, { tier: "lite" })).rejects.toThrow(
+      "Outline job otl_1 failed: No text layer.",
+    );
+  });
+
+  it("goes on after a failed poll, and rejects after three", async () => {
+    const busy = [503, { detail: "try again" }];
+    // A poll that fails is sent three times: the first try and two retries.
+    replies(
+      [202, { id: "otl_1", status: "pending" }],
+      busy,
+      busy,
+      busy,
+      { id: "otl_1", status: "completed", result: { pages: 1, outline: [] } },
+    );
+    await expect(client().outline(pdf)).resolves.toMatchObject({
+      status: "completed",
+    });
+
+    serve((r) =>
+      r.method === "POST" ? [202, { id: "otl_1", status: "pending" }] : busy,
+    );
+    await expect(client().outline(pdf)).rejects.toThrow(
+      "Could not read outline job otl_1",
+    );
+  });
+
+  it("rejects a string, which is no file", async () => {
+    await expect(
+      // @ts-expect-error: a path goes in { path }.
+      client().outline("report.pdf"),
+    ).rejects.toThrow('pass { path: "report.pdf" }');
+  });
+
+  it("waits for, reads and deletes a job", async () => {
+    const sent = replies(
+      { id: "otl_1", status: "running" },
+      { id: "otl_1", status: "completed", result: { pages: 1, outline: [] } },
+      { id: "otl_1", status: "completed" },
+      { id: "otl_1", deleted: true },
+    );
+    const outlines = client();
+    await outlines.waitOutline("otl_1");
+    await outlines.getOutline("otl_1", { format: "text" });
+    await expect(outlines.deleteOutline("otl_1")).resolves.toEqual({
+      id: "otl_1",
+      deleted: true,
+    });
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["GET", "/outline/otl_1/"],
+      ["GET", "/outline/otl_1/"],
+      ["GET", "/outline/otl_1/?format=text"],
+      ["DELETE", "/outline/otl_1/"],
+    ]);
+  });
+});
