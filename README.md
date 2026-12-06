@@ -255,7 +255,7 @@ To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF is deleted as the j
 
 Prices are per 1,000 pages, charged once the outline is made; a job that fails is free. `outlineStructure` is `"flat"` by default. `format: "text"` gives the outline as lines of text, about half the tokens, to give an LLM. With `wait: false`, `outline()` resolves with the job pending: `waitOutline(jobId)` or `getOutline(jobId)` reads it later.
 
-An uploaded document's outline takes the same tiers: `submitDocument(file, name, { tier: 'pro' })` or `buildOutline(docId, 'flat', { tier: 'pro' })`. An outline serves one of its tier or a lower one, and a build costs its price less what the document paid for the outline it has.
+An uploaded document's outline takes the same tiers: `submitDocument(file, name, { tier: 'pro' })` or `buildOutline(docId, 'flat', { tier: 'pro' })`. An outline serves one of its tier or a lower one. A build replaces the document's outline and costs its price less what the document paid for that outline when it serves in that one's place, as pro flat does for standard flat ($2 per 1,000 pages), and its full price when not, as pro flat over standard hierarchical ($3).
 
 ## Chat API
 

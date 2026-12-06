@@ -182,10 +182,13 @@ export class PageIndexApi {
    * charged as an upload that builds it. With `outlineStructure`, starts building that outline
    * unless the document has it: `"flat"` lists the headings at one level, at $1 per 1,000 pages;
    * `"hierarchical"` nests them, each with its `level`, at $2, or $1 for a
-   * document with a flat outline. A hierarchical outline serves as the flat
-   * one. `tier` picks what finds the headings (see `OutlineTier`); an outline
-   * serves one of its tier or a lower one, and a build costs its price less
-   * what the document paid for the outline it has. `waitOutline()` waits for
+   * document with a standard flat outline. A hierarchical outline serves as
+   * the flat one. `tier` picks what finds the headings (see `OutlineTier`); an
+   * outline serves one of its tier or a lower one. A build replaces the
+   * document's outline and costs its price less what the document paid for
+   * that outline when it serves in that one's place, as pro flat does for
+   * standard flat ($2 per 1,000 pages), and its full price when not, as pro
+   * flat over standard hierarchical ($3). `waitOutline()` waits for
    * the build: once `getOutline()`'s `index_status` is `"completed"`, its
    * `result` is the outline, and its `outline_structure` and `tier` tell
    * whether it is the one asked for, since a build that fails keeps the

@@ -150,8 +150,10 @@ export type OutlineStructure = "flat" | "hierarchical";
  * layer with Flash and no model, at $0.50 per 1,000 pages. `"standard"`, a
  * model reading each page, at $1 flat and $2 hierarchical. `"pro"`, our most
  * accurate model, at $3 flat and $5 hierarchical. An outline serves one of its
- * tier or a lower one; a build costs its price less what the document paid
- * for the outline it has.
+ * tier or a lower one. A build replaces the document's outline and costs its
+ * price less what the document paid for that outline when it serves in that
+ * one's place, as pro flat does for standard flat ($2 per 1,000 pages), and
+ * its full price when not, as pro flat over standard hierarchical ($3).
  */
 export type OutlineTier = "lite" | "standard" | "pro";
 
