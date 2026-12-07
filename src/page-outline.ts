@@ -28,9 +28,10 @@ export interface PageOutlineOptions {
    */
   outlineStructure?: OutlineStructure;
   /**
-   * `"json"` (the default) gives the headings as a list; `"text"` as lines of
-   * text, about half the tokens, as `getOutline()` of `PageIndexApi` gives
-   * them. With `wait: false`, pass it to `waitOutline()` or `getOutline()`.
+   * `"text"` (the default) gives the headings as lines of text, about half
+   * the tokens of the list, as `getOutline()` of `PageIndexApi` gives them
+   * with `format: "text"`; `"json"` as a list. With `wait: false`, pass it to
+   * `waitOutline()` or `getOutline()`.
    */
   format?: "json" | "text";
   /**
@@ -65,7 +66,7 @@ export interface WaitOutlineJobOptions {
  *
  * ```ts
  * const client = new PageOutlineClient(); // reads PAGEINDEX_API_KEY
- * const job = await client.outline({ path: "report.pdf" }, { tier: "pro", format: "text" });
+ * const job = await client.outline({ path: "report.pdf" }, { tier: "pro" });
  * console.log(job.result?.outline);
  * ```
  *
@@ -83,18 +84,18 @@ export class PageOutlineClient {
    * Outlines a PDF.
    *
    * @returns The job. Once completed it has `result`, `{ pages, outline }`:
-   *   the page count and the headings, each `{ title, level, page }`, without
-   *   `level` when flat, or with `format: "text"` one string; and `usage`,
-   *   `{ pages, credits }`. Once failed, `error_message`.
+   *   the page count and the headings, one string, or with `format: "json"`
+   *   a list, each `{ title, level, page }`, without `level` when flat; and
+   *   `usage`, `{ pages, credits }`. Once failed, `error_message`.
    */
   outline(
     file: FileInput,
-    options: PageOutlineOptions & { format: "text" },
-  ): Promise<OutlineJob<string>>;
+    options: PageOutlineOptions & { format: "json" },
+  ): Promise<OutlineJob>;
   outline(
     file: FileInput,
-    options?: PageOutlineOptions & { format?: "json" },
-  ): Promise<OutlineJob>;
+    options?: PageOutlineOptions & { format?: "text" },
+  ): Promise<OutlineJob<string>>;
   async outline(
     file: FileInput,
     options: PageOutlineOptions = {},
@@ -127,12 +128,12 @@ export class PageOutlineClient {
    */
   waitOutline(
     jobId: string,
-    options: WaitOutlineJobOptions & { format: "text" },
-  ): Promise<OutlineJob<string>>;
+    options: WaitOutlineJobOptions & { format: "json" },
+  ): Promise<OutlineJob>;
   waitOutline(
     jobId: string,
-    options?: WaitOutlineJobOptions & { format?: "json" },
-  ): Promise<OutlineJob>;
+    options?: WaitOutlineJobOptions & { format?: "text" },
+  ): Promise<OutlineJob<string>>;
   async waitOutline(
     jobId: string,
     options: WaitOutlineJobOptions = {},
@@ -147,11 +148,11 @@ export class PageOutlineClient {
    * An outline job, with its outline once it is completed. A job is deleted
    * 48 hours after it ends: then this rejects with HTTP 404.
    */
+  getOutline(jobId: string, options: { format: "json" }): Promise<OutlineJob>;
   getOutline(
     jobId: string,
-    options: { format: "text" },
+    options?: { format?: "text" },
   ): Promise<OutlineJob<string>>;
-  getOutline(jobId: string, options?: { format?: "json" }): Promise<OutlineJob>;
   getOutline(
     jobId: string,
     options: { format?: "json" | "text" } = {},
@@ -173,9 +174,9 @@ export class PageOutlineClient {
     signal?: AbortSignal,
   ): Promise<OutlineJob | OutlineJob<string>> {
     const api = this.documents.api;
-    return format === "text"
-      ? api.getOutlineJob(jobId, { format, signal })
-      : api.getOutlineJob(jobId, { signal });
+    return format === "json"
+      ? api.getOutlineJob(jobId, { signal })
+      : api.getOutlineJob(jobId, { format: "text", signal });
   }
 
   private async done(

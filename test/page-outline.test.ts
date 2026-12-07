@@ -38,7 +38,7 @@ describe("PageOutlineClient", () => {
       done,
     );
 
-    const job = await client().outline(pdf, { tier: "pro", format: "text" });
+    const job = await client().outline(pdf, { tier: "pro" });
 
     expect(job).toEqual(done);
     expect(sent.map((r) => [r.method, r.path, r.form])).toEqual([
@@ -111,15 +111,15 @@ describe("PageOutlineClient", () => {
     );
     const outlines = client();
     await outlines.waitOutline("otl_1");
-    await outlines.getOutline("otl_1", { format: "text" });
+    await outlines.getOutline("otl_1", { format: "json" });
     await expect(outlines.deleteOutline("otl_1")).resolves.toEqual({
       id: "otl_1",
       deleted: true,
     });
     expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/outline/otl_1/"],
-      ["GET", "/outline/otl_1/"],
       ["GET", "/outline/otl_1/?format=text"],
+      ["GET", "/outline/otl_1/?format=text"],
+      ["GET", "/outline/otl_1/"],
       ["DELETE", "/outline/otl_1/"],
     ]);
   });

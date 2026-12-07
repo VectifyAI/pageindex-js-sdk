@@ -238,7 +238,6 @@ const outlines = new PageOutlineClient(); // Reads PAGEINDEX_API_KEY
 const job = await outlines.outline({ path: './annual-report.pdf' }, {
   tier: 'pro',
   outlineStructure: 'hierarchical',
-  format: 'text',
 });
 console.log(job.result?.outline);
 // Our Company p.4
@@ -253,7 +252,7 @@ To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF and the job, with i
 | `"standard"` (default) | A model reading each page | $1 | $2 |
 | `"pro"` | Our most accurate model | $3 | $5 |
 
-Prices are per 1,000 pages, charged once the outline is made; a job that fails is free. `outlineStructure` is `"flat"` by default. `format: "text"` gives the outline as lines of text, about half the tokens, to give an LLM. With `wait: false`, `outline()` resolves with the job pending: `waitOutline(jobId)` or `getOutline(jobId)` reads it later.
+Prices are per 1,000 pages, charged once the outline is made; a job that fails is free. `outlineStructure` is `"flat"` by default. The outline comes as lines of text, about half the tokens of the list, to give an LLM; `format: "json"` gives the list, each heading `{ title, level, page }`. With `wait: false`, `outline()` resolves with the job pending: `waitOutline(jobId)` or `getOutline(jobId)` reads it later.
 
 An uploaded document's outline takes the same tiers: `submitDocument(file, name, { tier: 'pro' })` or `buildOutline(docId, 'flat', { tier: 'pro' })`. An outline serves one of its tier or a lower one. A build replaces the document's outline and costs its price less what the document paid for that outline when it serves in that one's place, as pro flat does for standard flat ($2 per 1,000 pages), and its full price when not, as pro flat over standard hierarchical ($3).
 
