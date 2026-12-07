@@ -63,6 +63,12 @@ describe("PageOutlineClient", () => {
     expect(sent[0]?.form).toEqual({ cache: "false" });
   });
 
+  it("sends persist_results=true to keep the job until it is deleted", async () => {
+    const sent = replies([202, { id: "otl_1", status: "pending" }]);
+    await client().outline(pdf, { wait: false, persistResults: true });
+    expect(sent[0]?.form).toEqual({ persist_results: "true" });
+  });
+
   it("reads an outline made before in the format asked for", async () => {
     const made = {
       id: "otl_2",

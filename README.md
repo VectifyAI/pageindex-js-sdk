@@ -244,7 +244,7 @@ console.log(job.result?.outline);
 //     Our Markets p.5
 ```
 
-To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF and the job, with its outline, are deleted 48 hours after the job ends, or sooner with `deleteOutline(jobId)`. The same PDF sent again with the same `tier` and `outlineStructure` within those 48 hours gets the outline at once, free; `cache: false` makes it again.
+To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF is deleted 48 hours after the job ends, and the job, with its outline, 7 days after, or sooner with `deleteOutline(jobId)`; `persistResults: true` keeps the job until you delete it, at no charge. The same PDF sent again with the same `tier` and `outlineStructure` within those 7 days gets the outline at once, free; `cache: false` makes it again.
 
 | Tier | What finds the headings | Flat | Hierarchical |
 | --- | --- | --- | --- |

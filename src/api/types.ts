@@ -510,8 +510,8 @@ export interface DeleteExtractResponse {
 
 /**
  * An outline job: the outline of a PDF sent with it, which is not kept as a
- * document. The PDF and the job, with its outline, are deleted 48 hours
- * after it ends.
+ * document. The PDF is deleted 48 hours after the job ends, and the job,
+ * with its outline, 7 days after, unless it persists its results.
  * `Outline` is `OutlineHeading[]`, or `string` with `format: "text"`.
  */
 export interface OutlineJob<Outline = OutlineHeading[]> {
@@ -519,6 +519,8 @@ export interface OutlineJob<Outline = OutlineHeading[]> {
   status: "pending" | "running" | "completed" | "failed";
   outline_structure: OutlineStructure;
   tier: OutlineTier;
+  /** Whether the job, with its outline, is kept until it is deleted. */
+  persist_results: boolean;
   created_at: string;
   updated_at: string;
   finished_at?: string;
@@ -540,10 +542,16 @@ export interface CreateOutlineOptions {
   tier?: OutlineTier;
   /**
    * The same PDF sent again with the same `tier` and `outlineStructure`,
-   * within 48 hours of the job that made its outline, gets that outline at
+   * within 7 days of the job that made its outline, gets that outline at
    * once, free (default). `false` makes the outline again, charged.
    */
   cache?: boolean;
+  /**
+   * `true` keeps the job, with its outline, until it is deleted, at no
+   * charge. Default: deleted 7 days after it ends. The PDF is deleted 48
+   * hours after the job ends either way.
+   */
+  persistResults?: boolean;
   signal?: AbortSignal;
 }
 

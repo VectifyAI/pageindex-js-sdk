@@ -46,10 +46,17 @@ export interface PageOutlineOptions {
   fileName?: string;
   /**
    * The same PDF sent again with the same `tier` and `outlineStructure`,
-   * within 48 hours of the job that made its outline, gets that outline at
+   * within 7 days of the job that made its outline, gets that outline at
    * once, free (default). `false` makes the outline again, charged.
    */
   cache?: boolean;
+  /**
+   * `true` keeps the job, with its outline, until you delete it with
+   * `deleteOutline()`, at no charge: read it any time with `getOutline()`.
+   * Default: deleted 7 days after it ends. The PDF is deleted 48 hours after
+   * the job ends either way.
+   */
+  persistResults?: boolean;
   signal?: AbortSignal;
 }
 
@@ -70,8 +77,9 @@ export interface WaitOutlineJobOptions {
  * console.log(job.result?.outline);
  * ```
  *
- * The PDF and the job, with its outline, are deleted 48 hours after the job
- * ends, or sooner with `deleteOutline()`.
+ * The PDF is deleted 48 hours after the job ends, and the job, with its
+ * outline, 7 days after, or kept until you delete it with `persistResults`;
+ * `deleteOutline()` deletes both sooner.
  */
 export class PageOutlineClient {
   readonly documents: PageIndexClient;
@@ -115,6 +123,7 @@ export class PageOutlineClient {
       outlineStructure: options.outlineStructure,
       tier: options.tier,
       cache: options.cache,
+      persistResults: options.persistResults,
       signal: options.signal,
     });
     if (options.wait === false) return job;
@@ -157,7 +166,8 @@ export class PageOutlineClient {
 
   /**
    * An outline job, with its outline once it is completed. A job is deleted
-   * 48 hours after it ends: then this rejects with HTTP 404.
+   * 7 days after it ends, unless it persists its results: then this rejects
+   * with HTTP 404.
    */
   getOutline(jobId: string, options: { format: "json" }): Promise<OutlineJob>;
   getOutline(
@@ -173,7 +183,8 @@ export class PageOutlineClient {
 
   /**
    * Deletes an outline job that has ended, its outline and its PDF, before
-   * the 48 hours are up. One still pending or running rejects with HTTP 409.
+   * they are deleted on their own; a job that persists its results goes only
+   * this way. One still pending or running rejects with HTTP 409.
    */
   deleteOutline(jobId: string): Promise<DeleteOutlineResponse> {
     return this.documents.api.deleteOutlineJob(jobId);
