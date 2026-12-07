@@ -340,6 +340,7 @@ describe("PageSearchClient", () => {
 
     expect(doc).toEqual({
       doc_id: "pi-1",
+      id: "pi-1",
       name: "report.pdf",
       status: "completed",
     });
@@ -352,6 +353,12 @@ describe("PageSearchClient", () => {
       collection_id: "c-1",
       metadata: '{"year":2024}',
     });
+    await expect(
+      client().upload(new Uint8Array([1, 2]), {
+        fileName: "report.pdf",
+        wait: false,
+      }),
+    ).resolves.toEqual({ doc_id: "pi-1", name: "report.pdf" });
   });
 
   it("works through a PageIndexClient, and refuses a key beside it", () => {
