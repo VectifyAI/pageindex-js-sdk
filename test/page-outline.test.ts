@@ -63,6 +63,26 @@ describe("PageOutlineClient", () => {
     expect(sent[0]?.form).toEqual({ cache: "false" });
   });
 
+  it("reads an outline made before in the format asked for", async () => {
+    const made = {
+      id: "otl_2",
+      status: "completed",
+      result: { pages: 1, outline: [{ title: "Hello", page: 1 }] },
+    };
+    const text = { ...made, result: { pages: 1, outline: "p.1 Hello" } };
+    const sent = replies([202, made], text, [202, made]);
+
+    await expect(client().outline(pdf)).resolves.toEqual(text);
+    await expect(client().outline(pdf, { format: "json" })).resolves.toEqual(
+      made,
+    );
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["POST", "/outline/"],
+      ["GET", "/outline/otl_2/?format=text"],
+      ["POST", "/outline/"],
+    ]);
+  });
+
   it("rejects when the job failed, with its error", async () => {
     replies(
       [202, { id: "otl_1", status: "pending" }],

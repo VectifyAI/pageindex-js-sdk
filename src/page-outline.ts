@@ -118,7 +118,18 @@ export class PageOutlineClient {
       signal: options.signal,
     });
     if (options.wait === false) return job;
-    return this.done(job, options.format, deadline, timeout, options.signal);
+    // An outline made before comes back with the job, as JSON
+    const current =
+      job.status === "completed" && options.format !== "json"
+        ? await this.read(job.id, options.format, options.signal)
+        : job;
+    return this.done(
+      current,
+      options.format,
+      deadline,
+      timeout,
+      options.signal,
+    );
   }
 
   /**
