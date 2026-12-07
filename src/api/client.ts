@@ -273,7 +273,8 @@ export class PageIndexApi {
    * `"failed"`), if the document has no outline and none is being built
    * (`"skipped"`), if the outline is not the `outlineStructure` asked for (a
    * build that fails keeps the outline the document had; a hierarchical one
-   * serves as the flat one) or below the `tier` asked for, after three poll
+   * serves as the flat one) or below the `tier` asked for (standard, given
+   * an `outlineStructure` and no `tier`), after three poll
    * failures in a row, at once on a 401, 403 or 404, or if it is not done
    * within `timeout` (it goes on in the cloud). Any other `index_status`, or
    * none, is polled again.
@@ -323,7 +324,8 @@ export class PageIndexApi {
             "INTERNAL_ERROR",
           );
         }
-        const tier = options?.tier;
+        const tier =
+          options?.tier ?? (outlineStructure ? "standard" : undefined);
         if (
           tier &&
           (!read.tier || TIERS.indexOf(read.tier) < TIERS.indexOf(tier))

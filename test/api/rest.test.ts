@@ -376,6 +376,7 @@ describe("waitOutline", () => {
       doc_id: "pi-1",
       index_status: statuses.shift(),
       outline_structure: "hierarchical",
+      tier: "standard",
       result: { pages: 2, outline: [] },
     }));
     const read = await api().waitOutline("pi-1", "hierarchical");
@@ -395,6 +396,7 @@ describe("waitOutline", () => {
       doc_id: "pi-1",
       index_status: "completed",
       outline_structure: "flat",
+      tier: "standard",
     }));
     await expect(api().waitOutline("pi-1", "hierarchical")).rejects.toThrow(
       "kept the outline the document had",
@@ -417,6 +419,7 @@ describe("waitOutline", () => {
         doc_id: "pi-1",
         index_status: "completed",
         outline_structure: "hierarchical",
+        tier: "standard",
       },
     ];
     const sent = serve(() => answers.shift());
@@ -440,6 +443,10 @@ describe("waitOutline", () => {
     await expect(
       api().waitOutline("pi-1", "flat", { tier: "pro" }),
     ).rejects.toThrow("not pro");
+    tier = "lite";
+    await expect(api().waitOutline("pi-1", "flat")).rejects.toThrow(
+      "of tier lite, not standard",
+    );
     tier = null;
     await expect(
       api().waitOutline("pi-1", undefined, { tier: "lite" }),
@@ -460,7 +467,12 @@ describe("waitOutline", () => {
       [503, { detail: "try again" }],
       [503, { detail: "try again" }],
       [503, { detail: "try again" }],
-      { doc_id: "pi-1", index_status: "completed", outline_structure: "flat" },
+      {
+        doc_id: "pi-1",
+        index_status: "completed",
+        outline_structure: "flat",
+        tier: "standard",
+      },
     ];
     serve(() => answers.shift());
     await expect(api().waitOutline("pi-1", "flat")).resolves.toMatchObject({
