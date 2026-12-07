@@ -54,6 +54,13 @@ describe("PageOutlineClient", () => {
     const job = await client().outline(pdf, { wait: false });
     expect(job.status).toBe("pending");
     expect(sent).toHaveLength(1);
+    expect(sent[0]?.form).toEqual({});
+  });
+
+  it("sends cache=false to make the outline again", async () => {
+    const sent = replies([202, { id: "otl_1", status: "pending" }]);
+    await client().outline(pdf, { wait: false, cache: false });
+    expect(sent[0]?.form).toEqual({ cache: "false" });
   });
 
   it("rejects when the job failed, with its error", async () => {

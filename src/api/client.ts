@@ -751,8 +751,8 @@ export class PageIndexApi {
 
   /**
    * Starts an outline job on a PDF sent with it, which is not kept as a
-   * document. The job and its outline are deleted 24 hours after it ends;
-   * a job that fails is free.
+   * document. The PDF and the job, with its outline, are deleted 48 hours
+   * after it ends; a job that fails is free.
    */
   async createOutline(options: CreateOutlineOptions): Promise<OutlineJob> {
     const formData = new FormData();
@@ -761,6 +761,9 @@ export class PageIndexApi {
     }
     if (options.tier !== undefined) {
       formData.append("tier", options.tier);
+    }
+    if (options.cache === false) {
+      formData.append("cache", "false");
     }
     formData.append("file", options.file, options.fileName ?? "document.pdf");
     return this.request<OutlineJob>("/outline/", {
