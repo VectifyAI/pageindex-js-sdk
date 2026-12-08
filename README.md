@@ -272,7 +272,7 @@ List first, search second: `browseDocuments()` and `listCollections()` are free;
 
 A collection's documents have no `path`. List them with `browseDocuments({ collection })`, then read one by `collection` and its name as `docName`.
 
-`listDocuments()`, `getMetadataSchema()` and the `metadataFilter` parameter are deprecated: the server no longer lists them, and still answers a call.
+`listDocuments()` is deprecated: it answers as `browseDocuments()`. The metadata query (`getMetadataSchema()` and the `metadataFilter`, `sort`, `aggregates` and `groupBy` parameters) is removed; the server refuses a call that still passes one.
 
 ```typescript
 const { results } = await client.tools.searchDocuments({
