@@ -42,6 +42,7 @@ import type {
   OutlineJob,
   OutlineStructure,
   OutlineTier,
+  PageImageOptions,
   SearchDocumentsOptions,
   SearchDocumentsResponse,
   SearchPagesOptions,
@@ -447,15 +448,16 @@ export class PageIndexApi {
   }
 
   /**
-   * One page, 1-based, as JPEG bytes. A page past the document's end is
-   * refused with HTTP 422, and one with no image rendered with `NOT_FOUND`
-   * (404).
+   * A short-lived URL to one page, 1-based, rendered as a JPEG: fetch it, or
+   * pass it to a vision model that takes image URLs. A page past the
+   * document's end is refused with HTTP 422, and one with no image rendered
+   * with `NOT_FOUND` (404).
    */
-  async pageImage(
+  async getPageImage(
     docId: string,
     page: number,
     signal?: AbortSignal,
-  ): Promise<Uint8Array> {
+  ): Promise<string> {
     const { images } = await this.request<{
       images: { page: number; url: string | null }[];
     }>(
@@ -471,8 +473,34 @@ export class PageIndexApi {
         404,
       );
     }
-    // a presigned URL: the API key stays off it
-    const response = await fetchWithRetry(url, { signal });
+    return url;
+  }
+
+  /**
+   * One page, 1-based, as JPEG bytes: the image itself, where
+   * `getPageImage()` gives a link to it. With `box`, only that part of the
+   * page, drawn sharper, to read small print. A page past the document's
+   * end, or a box the cloud cannot read, is refused with HTTP 422; a page
+   * with no image rendered with `NOT_FOUND` (404). An `AbortSignal` may be
+   * passed in place of the options, as before.
+   */
+  async pageImage(
+    docId: string,
+    page: number,
+    options?: PageImageOptions | AbortSignal,
+  ): Promise<Uint8Array> {
+    const { box, signal } =
+      options instanceof AbortSignal ? { signal: options } : (options ?? {});
+    const response =
+      box === undefined
+        ? // a presigned URL: the API key stays off it
+          await fetchWithRetry(await this.getPageImage(docId, page, signal), {
+            signal,
+          })
+        : await fetchWithRetry(
+            `${this.baseUrl}/doc/s3/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: box.join(",") })}`,
+            { headers: { api_key: this.apiKey }, signal },
+          );
     if (!response.ok) await this.handleResponse(response);
     return new Uint8Array(await response.arrayBuffer());
   }

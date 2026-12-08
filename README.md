@@ -66,6 +66,8 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `getOutline(docId, options?)`              | Get the page count and outline headings, as text for an LLM; `{ format: "json" }` gives them as a list |
 | `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built, and get it as `getOutline()` does |
 | `getDocument(docId)`                       | Get document metadata                           |
+| `getPageImage(docId, page)`                | Get a short-lived URL to one page, as a JPEG    |
+| `pageImage(docId, page, options?)`         | Get one page as JPEG bytes; `{ box: [x0, y0, x1, y1] }` gives only that part, sharper |
 | `listDocuments(options?)`                  | List a folder's or a collection's documents (paginated) |
 | `deleteDocument(docId)`                    | Delete a document                               |
 | `createFolder(options)`                    | Create a folder                                 |

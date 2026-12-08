@@ -91,6 +91,16 @@ export interface ListDocumentsResponse {
   offset: number;
 }
 
+export interface PageImageOptions {
+  /**
+   * `[x0, y0, x1, y1]`: only this part of the page, drawn sharper, as
+   * fractions of the page's width and height from its top left, each from 0
+   * to 1, with x0 < x1 and y0 < y1.
+   */
+  box?: [x0: number, y0: number, x1: number, y1: number];
+  signal?: AbortSignal;
+}
+
 export interface DeleteDocumentResponse {
   message: string;
 }
