@@ -1,5 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { PageOutlineClient } from "../src/page-outline.js";
+import {
+  PageOutlineClient,
+  type PageOutlineOptions,
+} from "../src/page-outline.js";
 import { serve } from "./helpers.js";
 
 vi.mock("../src/internal.js", async (original) => ({
@@ -55,6 +58,30 @@ describe("PageOutlineClient", () => {
     expect(job.status).toBe("pending");
     expect(sent).toHaveLength(1);
     expect(sent[0]?.form).toEqual({});
+  });
+
+  it("takes options typed as PageOutlineOptions, the format chosen at run time", async () => {
+    const done = {
+      id: "otl_1",
+      status: "completed",
+      result: { pages: 1, outline: [] },
+    };
+    const sent = replies(
+      [202, { id: "otl_1", status: "running" }],
+      done,
+      done,
+      done,
+    );
+    const options: PageOutlineOptions = { format: "json" };
+    const outlines = client();
+    await expect(outlines.outline(pdf, options)).resolves.toEqual(done);
+    await expect(outlines.waitOutline("otl_1", options)).resolves.toEqual(done);
+    await expect(outlines.getOutline("otl_1", options)).resolves.toEqual(done);
+    expect(sent.slice(1).map((r) => r.path)).toEqual([
+      "/outline/otl_1/",
+      "/outline/otl_1/",
+      "/outline/otl_1/",
+    ]);
   });
 
   it("sends cache=false to make the outline again", async () => {

@@ -232,6 +232,10 @@ export class PageIndexApi {
   async getOutline(
     docId: string,
     options?: GetOutlineOptions | AbortSignal,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse>;
+  async getOutline(
+    docId: string,
+    options?: GetOutlineOptions | AbortSignal,
   ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
     const {
       format = "text",
@@ -292,6 +296,11 @@ export class PageIndexApi {
     outlineStructure?: OutlineStructure,
     options?: WaitOutlineOptions & { format?: "text" },
   ): Promise<GetOutlineTextResponse>;
+  async waitOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+    options?: WaitOutlineOptions,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse>;
   async waitOutline(
     docId: string,
     outlineStructure?: OutlineStructure,
@@ -806,6 +815,10 @@ export class PageIndexApi {
     jobId: string,
     options?: { format?: "text"; signal?: AbortSignal },
   ): Promise<OutlineJob<string>>;
+  async getOutlineJob(
+    jobId: string,
+    options?: { format?: "json" | "text"; signal?: AbortSignal },
+  ): Promise<OutlineJob | OutlineJob<string>>;
   async getOutlineJob(
     jobId: string,
     options?: { format?: "json" | "text"; signal?: AbortSignal },

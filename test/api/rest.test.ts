@@ -1,5 +1,9 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PageIndexApi } from "../../src/api/client.js";
+import type {
+  GetOutlineOptions,
+  WaitOutlineOptions,
+} from "../../src/api/types.js";
 import { PageIndexClient } from "../../src/client.js";
 import { resolveApiKey } from "../../src/env.js";
 import { PageIndexError } from "../../src/errors.js";
@@ -250,6 +254,27 @@ describe("collections and outlines", () => {
       ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
       ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
+    ]);
+  });
+
+  it("takes outline options typed as their exported types, the format chosen at run time", async () => {
+    const sent = serve(() => ({
+      id: "otl_1",
+      status: "completed",
+      index_status: "completed",
+      result: { pages: 1, outline: [] },
+    }));
+    const read: GetOutlineOptions = { format: "json" };
+    const wait: WaitOutlineOptions = { format: "json" };
+    const job: { format?: "json" | "text" } = { format: "json" };
+    const client = api();
+    await client.getOutline("pi-1", read);
+    await client.waitOutline("pi-1", undefined, wait);
+    await client.getOutlineJob("otl_1", job);
+    expect(sent.map((r) => r.path)).toEqual([
+      "/doc/pi-1/?type=outline",
+      "/doc/pi-1/?type=outline",
+      "/outline/otl_1/",
     ]);
   });
 

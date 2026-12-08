@@ -104,6 +104,10 @@ export class PageOutlineClient {
     file: FileInput,
     options?: PageOutlineOptions & { format?: "text" },
   ): Promise<OutlineJob<string>>;
+  outline(
+    file: FileInput,
+    options?: PageOutlineOptions,
+  ): Promise<OutlineJob | OutlineJob<string>>;
   async outline(
     file: FileInput,
     options: PageOutlineOptions = {},
@@ -154,6 +158,10 @@ export class PageOutlineClient {
     jobId: string,
     options?: WaitOutlineJobOptions & { format?: "text" },
   ): Promise<OutlineJob<string>>;
+  waitOutline(
+    jobId: string,
+    options?: WaitOutlineJobOptions,
+  ): Promise<OutlineJob | OutlineJob<string>>;
   async waitOutline(
     jobId: string,
     options: WaitOutlineJobOptions = {},
@@ -174,6 +182,10 @@ export class PageOutlineClient {
     jobId: string,
     options?: { format?: "text" },
   ): Promise<OutlineJob<string>>;
+  getOutline(
+    jobId: string,
+    options?: { format?: "json" | "text" },
+  ): Promise<OutlineJob | OutlineJob<string>>;
   getOutline(
     jobId: string,
     options: { format?: "json" | "text" } = {},
