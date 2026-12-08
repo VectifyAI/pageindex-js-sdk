@@ -25,11 +25,6 @@ import {
   getFolderStructure,
 } from "./get-folder-structure.js";
 import {
-  type GetMetadataSchemaParams,
-  type GetMetadataSchemaResult,
-  getMetadataSchema,
-} from "./get-metadata-schema.js";
-import {
   type GetPageContentParams,
   type GetPageContentResult,
   getPageContent,
@@ -86,8 +81,6 @@ export type { DocumentAddress } from "./address.js";
 export type {
   DocumentListItem,
   DocumentMetadata,
-  MetadataCondition,
-  MetadataFilter,
   NextSteps,
 } from "./types.js";
 export type {
@@ -112,14 +105,6 @@ export type {
   GetFolderStructureResult,
 } from "./get-folder-structure.js";
 export type {
-  CollectionMetadataSchemaResult,
-  FolderMetadataSchemaResult,
-  GetMetadataSchemaParams,
-  GetMetadataSchemaResult,
-  MetadataSchema,
-  MetadataSchemaOverviewResult,
-} from "./get-metadata-schema.js";
-export type {
   GetPageContentParams,
   GetPageContentResult,
   PageContentItem,
@@ -131,7 +116,6 @@ export type {
 export type {
   ListDocumentsParams,
   ListDocumentsResult,
-  MetadataAggregate,
 } from "./list-documents.js";
 export type {
   ListFoldersFolder,
@@ -187,25 +171,13 @@ export class PageIndexTools {
     params?: BrowseDocumentsParams,
   ): Promise<BrowseDocumentsResult> => browseDocuments(this.transport, params);
 
-  /**
-   * @deprecated The server no longer lists `list_documents`; it still
-   * answers a call. Use `browseDocuments()`, which also lists a collection.
-   */
+  /** @deprecated Use `browseDocuments()`, which also lists a collection. */
   listDocuments = (
     params?: ListDocumentsParams,
   ): Promise<ListDocumentsResult> => listDocuments(this.transport, params);
 
   listCollections = (): Promise<ListCollectionsResult> =>
     listCollections(this.transport);
-
-  /**
-   * @deprecated The server no longer lists `get_metadata_schema`; it still
-   * answers a call.
-   */
-  getMetadataSchema = (
-    params?: GetMetadataSchemaParams,
-  ): Promise<GetMetadataSchemaResult> =>
-    getMetadataSchema(this.transport, params);
 
   getFolderStructure = (
     params?: GetFolderStructureParams,

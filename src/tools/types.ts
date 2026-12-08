@@ -10,32 +10,6 @@ export interface NextSteps {
   auto_retry?: string;
 }
 
-type MetadataValue = string | number | boolean;
-
-/** One condition on a metadata field: a value to equal, or one operator. */
-export type MetadataCondition =
-  | MetadataValue
-  | { $eq: MetadataValue }
-  | { $ne: MetadataValue }
-  | { $in: MetadataValue[] }
-  | { $gt: number | string }
-  | { $gte: number | string }
-  | { $lt: number | string }
-  | { $lte: number | string };
-
-/**
- * A filter over the declared metadata fields, e.g.
- * `{ year: { $gte: 2024 }, $or: [{ region: "EU" }, { region: "US" }] }`.
- * Nests up to 5 levels.
- *
- * @deprecated The server no longer lists the tools and parameters that take
- * it; it still accepts them.
- */
-export type MetadataFilter = {
-  $and?: MetadataFilter[];
-  $or?: MetadataFilter[];
-} & { [field: string]: MetadataCondition | MetadataFilter[] | undefined };
-
 /** A document as the listing and keyword-search tools return it. */
 export interface DocumentListItem {
   name: string;

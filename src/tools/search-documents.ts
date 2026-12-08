@@ -1,10 +1,5 @@
 import type { McpTransport } from "../transport.js";
-import type {
-  DocumentListItem,
-  DocumentMetadata,
-  MetadataFilter,
-  NextSteps,
-} from "./types.js";
+import type { DocumentListItem, DocumentMetadata, NextSteps } from "./types.js";
 
 interface SearchScope {
   /**
@@ -28,13 +23,6 @@ export interface SearchDocumentsParams extends SearchScope {
   questions: string[];
   /** Documents per question (1–50). Without it, close calls come back as `more_documents`. */
   topK?: number;
-  /**
-   * Narrows the search to documents whose metadata matches.
-   *
-   * @deprecated The server no longer lists this parameter; it still accepts
-   * it. Narrow the search with `path` or `collection`.
-   */
-  metadataFilter?: MetadataFilter;
 }
 
 export interface FoundDocument {
@@ -70,8 +58,6 @@ export interface SearchDocumentsResult {
  */
 export interface KeywordSearchDocumentsParams extends SearchScope {
   query: string;
-  /** @deprecated The server no longer lists this parameter. */
-  metadataFilter?: MetadataFilter;
   limit?: number;
   /** @deprecated Pass `path` instead. */
   folderId?: string;
@@ -84,7 +70,6 @@ export interface SearchDocumentResultItem extends DocumentListItem {
 /** @deprecated The result of the keyword form. */
 export interface KeywordSearchDocumentsResult {
   documents: SearchDocumentResultItem[];
-  metadata_filter_truncated?: true;
   next_steps: NextSteps;
 }
 
@@ -96,7 +81,6 @@ export function searchDocuments(
     path: params.path,
     recursive: params.recursive,
     collection: params.collection,
-    metadata_filter: params.metadataFilter,
   };
   if ("questions" in params) {
     return transport.callTool<SearchDocumentsResult>("search_documents", {

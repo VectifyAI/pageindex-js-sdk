@@ -24,7 +24,6 @@ describe("searchDocuments", () => {
       questions: ["What was Q3 revenue?"],
       topK: 5,
       collection: "Filings",
-      metadataFilter: { year: { $gte: 2024 } },
     });
     expect(callTool).toHaveBeenCalledWith("search_documents", {
       questions: ["What was Q3 revenue?"],
@@ -32,7 +31,6 @@ describe("searchDocuments", () => {
       path: undefined,
       recursive: undefined,
       collection: "Filings",
-      metadata_filter: { year: { $gte: 2024 } },
     });
   });
 
@@ -57,23 +55,13 @@ describe("searchDocuments", () => {
 });
 
 describe("listing tools", () => {
-  it("list_documents takes the metadata query in snake_case", async () => {
-    await tools.listDocuments({
-      metadataFilter: { region: "EU" },
-      sort: { year: -1 },
-      aggregates: { n: { $count: {} } },
-      groupBy: ["year"],
-      path: "Research",
-    });
+  it("list_documents takes a folder or a collection, and a page", async () => {
+    await tools.listDocuments({ path: "Research", limit: 20, offset: 20 });
     expect(callTool).toHaveBeenCalledWith("list_documents", {
-      metadata_filter: { region: "EU" },
-      sort: { year: -1 },
-      aggregates: { n: { $count: {} } },
-      group_by: ["year"],
       path: "Research",
       recursive: undefined,
-      limit: undefined,
-      offset: undefined,
+      limit: 20,
+      offset: 20,
       collection: undefined,
     });
   });
@@ -81,14 +69,6 @@ describe("listing tools", () => {
   it("list_collections takes no arguments", async () => {
     await tools.listCollections();
     expect(callTool).toHaveBeenCalledWith("list_collections", {});
-  });
-
-  it("get_metadata_schema takes a folder path or a collection", async () => {
-    await tools.getMetadataSchema({ collection: "Filings" });
-    expect(callTool).toHaveBeenCalledWith("get_metadata_schema", {
-      path: undefined,
-      collection: "Filings",
-    });
   });
 
   it("browse_documents lists a collection by name", async () => {
