@@ -13,10 +13,6 @@ function client() {
 }
 
 const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
-const collections = {
-  collections: [{ id: "c-9", name: "Page Split" }],
-  total: 1,
-};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,7 +28,7 @@ describe("PageSplitClient.split", () => {
     const done = {
       id: "spl_1",
       status: "completed",
-      doc_id: "pi-1",
+      doc_id: null,
       documents: [
         { start_page: 1, end_page: 3, type: "Form 1040" },
         {
@@ -46,10 +42,8 @@ describe("PageSplitClient.split", () => {
       usage: { pages: 6, credits: 3 },
     };
     const sent = replies(
-      collections,
-      { id: "spl_1", status: "pending", doc_id: "pi-1" },
-      { id: "pi-1", name: "returns.pdf", status: "processing" },
-      { id: "spl_1", status: "running", doc_id: "pi-1" },
+      { id: "spl_1", status: "pending", doc_id: null },
+      { id: "spl_1", status: "running", doc_id: null },
       done,
     );
 
@@ -64,17 +58,15 @@ describe("PageSplitClient.split", () => {
     );
 
     expect(job).toEqual(done);
-    // The document's stored name is read once the job has started.
+    // No collection and no document: the file goes with the job.
     expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
       ["POST", "/split/"],
-      ["GET", "/doc/pi-1/metadata"],
       ["GET", "/split/spl_1/"],
       ["GET", "/split/spl_1/"],
     ]);
-    expect(sent[1]?.file).toEqual({ name: "returns.pdf", size: 4 });
-    const { configuration, ...form } = sent[1]?.form ?? {};
-    expect(form).toEqual({ collection_id: "c-9" });
+    expect(sent[0]?.file).toEqual({ name: "returns.pdf", size: 4 });
+    const { configuration, ...form } = sent[0]?.form ?? {};
+    expect(form).toEqual({});
     expect(JSON.parse(configuration ?? "")).toEqual({
       types: [
         { name: "Form 1040", description: "An individual return" },
@@ -122,62 +114,16 @@ describe("PageSplitClient.split", () => {
     expect(error.statusCode).toBe(409);
   });
 
-  it("splits the stored document of a file sent again while it processes", async () => {
-    const done = { id: "spl_3", status: "completed", doc_id: "pi-7" };
-    const sent = replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      { id: "pi-7", status: "completed" },
-      done,
-    );
-
-    expect(await client().split(pdf, { invoice: null })).toEqual(done);
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/split/"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["POST", "/split/"],
+  it("keeps the job until it is deleted with persistResults", async () => {
+    const sent = serve(() => ({ id: "spl_1", status: "pending" }));
+    await client().split(pdf, null, { persistResults: true, wait: false });
+    await client().split("pi-1", null, { persistResults: true, wait: false });
+    await client().split(pdf, null, { wait: false });
+    expect(sent.map((r) => r.form?.persist_results)).toEqual([
+      "true",
+      "true",
+      undefined,
     ]);
-    expect(sent[3]?.form?.doc_id).toBe("pi-7");
-    expect(sent[3]?.file).toBeUndefined();
-  });
-
-  it("waits for the stored document of a file sent again, with wait: false too, until the job starts", async () => {
-    const pending = { id: "spl_9", status: "pending", doc_id: "pi-7" };
-    const sent = replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      { id: "pi-7", status: "processing" },
-      { id: "pi-7", status: "completed" },
-      pending,
-    );
-
-    expect(await client().split(pdf, ["invoice"], { wait: false })).toEqual(
-      pending,
-    );
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/split/"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["POST", "/split/"],
-    ]);
-    expect(sent[4]?.form?.doc_id).toBe("pi-7");
-  });
-
-  it("keeps the wait's error when the stored document's status cannot be read", async () => {
-    replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      [403, { detail: "Waiting was refused." }],
-      [403, { detail: "Reading was refused." }],
-    );
-
-    const error = await client()
-      .split(pdf, ["invoice"])
-      .catch((e) => e);
-    expect(error).toBeInstanceOf(PageIndexError);
-    expect(error.message).toContain("Waiting was refused.");
   });
 
   it("rejects with the job when it fails", async () => {
@@ -268,36 +214,46 @@ describe("PageSplitClient folders and job reads", () => {
   const pending = { id: "spl_1", status: "pending", doc_id: "pi-1" };
   const failed = [500, { detail: "Server error." }];
 
-  it("keeps a file in the folder named, and warns when it is stored under another name", async () => {
+  it("warns that collection and folderId are no longer used, and sends neither", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
-      const sent = replies(pending, {
-        id: "pi-1",
-        name: "returns_1.pdf",
-        status: "processing",
-      });
+      const sent = replies(pending, pending);
       await client().split(pdf, ["Form 1040"], {
         folderId: "f-1",
-        fileName: "returns.pdf",
+        collection: "Returns",
         wait: false,
       });
+      await client().split(pdf, ["Form 1040"], { wait: false });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        "split(): collection and folderId are no longer used",
+      );
       expect(sent.map((r) => [r.method, r.path])).toEqual([
         ["POST", "/split/"],
-        ["GET", "/doc/pi-1/metadata"],
+        ["POST", "/split/"],
       ]);
       const { configuration, ...form } = sent[0]?.form ?? {};
-      expect(form).toEqual({ folder_id: "f-1" });
-      expect(warn).toHaveBeenCalledWith(
-        'Document "returns.pdf" was stored as "returns_1.pdf".',
-      );
+      expect(form).toEqual({});
     } finally {
       warn.mockRestore();
     }
+  });
 
-    const both = await client()
-      .split(pdf, ["Form 1040"], { folderId: "f-1", collection: "Returns" })
+  it("deletes a job", async () => {
+    const sent = serve(() => ({ id: "spl/1", deleted: true }));
+    expect(await client().deleteSplit("spl/1")).toEqual({
+      id: "spl/1",
+      deleted: true,
+    });
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["DELETE", "/split/spl%2F1/"],
+    ]);
+
+    serve(() => [409, { detail: "Split job spl_1 is still running." }]);
+    const error = await client()
+      .deleteSplit("spl_1")
       .catch((e) => e);
-    expect(both.code).toBe("INVALID_INPUT");
+    expect(error.statusCode).toBe(409);
   });
 
   it("reads a job again after a failed read: gives up on the third in a row, or at once on a 404", async () => {

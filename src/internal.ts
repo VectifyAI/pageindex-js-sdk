@@ -160,7 +160,28 @@ export function warnStoredAs(
   stored: string | null | undefined,
 ): void {
   if (!stored || stored === sent) return;
-  const message = `Document "${sent}" was stored as "${stored}".`;
+  warn(`Document "${sent}" was stored as "${stored}".`);
+}
+
+/**
+ * Warns that `collection` and `folderId`, when passed, are no longer used:
+ * they placed the document a file sent with a job was kept as, and a file
+ * sent is no longer kept.
+ */
+export function warnJobKeepsNoFile(
+  method: string,
+  options: { collection?: string | null; folderId?: string },
+): void {
+  if (options.collection === undefined && options.folderId === undefined) {
+    return;
+  }
+  warn(
+    `${method}(): collection and folderId are no longer used: a file sent with a job is read for it alone and not kept as a document. To keep one, upload it with PageSearchClient.upload() and pass its doc_id; upload() takes a collection by ID, which documents.api.getCollectionId(name) looks up. collection and folderId will be removed in a future release.`,
+  );
+}
+
+/** A warning, as Node gives one, or on the console elsewhere. */
+function warn(message: string): void {
   const node = (
     globalThis as { process?: { emitWarning?: (message: string) => void } }
   ).process;

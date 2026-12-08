@@ -20,24 +20,11 @@ export interface SubmitDocumentOptions {
    * already gets the outline named, as `buildOutline()` gives it: named
    * `"flat"`, a stored Flash tree becomes a flat outline, charged.
    * `waitOutline()` waits until it is built. With `index: false` the upload
-   * rejects with status 400, unless the collection it goes to builds outlines
-   * and the upload starts no `extract` job.
+   * rejects with status 400, unless the collection it goes to builds outlines.
    */
   outlineStructure?: OutlineStructure;
   /** What finds the outline's headings: see `OutlineTier`. Default: `"standard"`. */
   tier?: OutlineTier;
-  /**
-   * With a PDF and `index: false`: an extract job's configuration, as
-   * `createExtract()` takes it. The job starts on the document, its id is the
-   * answer's `extract_job_id`. Only the extraction is charged, once the job
-   * completes; a job that does not complete leaves the document this upload
-   * made failed, with its name and file but no pages, until you delete it. A
-   * file
-   * stored already that is still processing starts no job: the upload
-   * rejects with status 409, and the error's `details.detail.doc_id` names
-   * the stored document.
-   */
-  extract?: ExtractConfiguration;
 }
 
 export interface SubmitDocumentResponse {
@@ -54,8 +41,6 @@ export interface SubmitDocumentResponse {
   status?: string;
   /** The same file was stored already; this is that document. */
   duplicate?: boolean;
-  /** With `extract`: the job the upload started. */
-  extract_job_id?: string;
 }
 
 export interface GetDocumentMetadataResponse {
@@ -464,8 +449,11 @@ export type ExtractJobStatus =
 export interface ExtractJob<T = unknown> {
   id: string;
   status: ExtractJobStatus;
+  /** `null` for a PDF sent with the job. */
   doc_id: string | null;
   configuration: ExtractConfiguration;
+  /** Whether the job, with its result, is kept until it is deleted. */
+  persist_results: boolean;
   created_at: string;
   updated_at: string;
   /** Present once completed: the JSON that fits the schema. */
@@ -484,10 +472,25 @@ export interface ExtractJob<T = unknown> {
   error_message?: string;
 }
 
-export interface CreateExtractOptions {
+/** What a job reads: `docId` or `file`, one of the two. */
+export interface JobSource {
   /** An uploaded document whose pages are ready. */
-  docId: string;
+  docId?: string;
+  /**
+   * A PDF, read for the job alone and not kept as a document: it is deleted
+   * 48 hours after the job ends.
+   */
+  file?: Blob;
+  fileName?: string;
+}
+
+export interface CreateExtractOptions extends JobSource {
   configuration: ExtractConfiguration;
+  /**
+   * `true` keeps the job, with its result, until it is deleted, at no
+   * charge. Default: deleted 7 days after it ends.
+   */
+  persistResults?: boolean;
   signal?: AbortSignal;
 }
 
@@ -511,15 +514,17 @@ export interface DeleteExtractResponse {
 }
 
 /**
- * An outline job: the outline of a PDF sent with it, which is not kept as a
- * document. The PDF is deleted 48 hours after the job ends, and the job,
- * with its outline, 7 days after, unless it persists its results.
- * `Outline` is `string`, the outline as text, or `OutlineHeading[]` with
- * `format: "json"`.
+ * An outline job: the outline of an uploaded document, or of a PDF sent with
+ * it, which is not kept as a document. The PDF is deleted 48 hours after the
+ * job ends, and the job, with its outline, 7 days after, unless it persists
+ * its results. `Outline` is `string`, the outline as text, or
+ * `OutlineHeading[]` with `format: "json"`.
  */
 export interface OutlineJob<Outline = OutlineHeading[]> {
   id: string;
   status: "pending" | "running" | "completed" | "failed";
+  /** `null` for a PDF sent with the job. */
+  doc_id: string | null;
   outline_structure: OutlineStructure;
   tier: OutlineTier;
   /** Whether the job, with its outline, is kept until it is deleted. */
@@ -535,18 +540,16 @@ export interface OutlineJob<Outline = OutlineHeading[]> {
   error_message?: string;
 }
 
-export interface CreateOutlineOptions {
-  /** The PDF. */
-  file: Blob;
-  fileName?: string;
+export interface CreateOutlineOptions extends JobSource {
   /** Default: `"flat"`. */
   outlineStructure?: OutlineStructure;
   /** Default: `"standard"`. */
   tier?: OutlineTier;
   /**
-   * The same PDF sent again with the same `tier` and `outlineStructure`,
-   * within 7 days of the job that made its outline, gets that outline at
-   * once, free (default). `false` makes the outline again, charged.
+   * The same PDF sent again, or the same document, with the same `tier` and
+   * `outlineStructure`, within 7 days of the job that made its outline, gets
+   * that outline at once, free (default). `false` makes the outline again,
+   * charged.
    */
   cache?: boolean;
   /**
@@ -598,8 +601,11 @@ export interface ClassifiedPage {
 export interface ClassifyJob {
   id: string;
   status: ClassifyJobStatus;
-  doc_id: string;
+  /** `null` for a PDF sent with the job. */
+  doc_id: string | null;
   configuration: ClassifyConfiguration;
+  /** Whether the job, with its result, is kept until it is deleted. */
+  persist_results: boolean;
   created_at: string;
   updated_at: string;
   /** Present once completed, for `"document"`; `null`: none of the types. */
@@ -618,17 +624,19 @@ export interface ClassifyJob {
   finished_at?: string;
 }
 
-export interface CreateClassifyOptions {
+export interface CreateClassifyOptions extends JobSource {
   configuration: ClassifyConfiguration;
-  /** An uploaded document whose pages are ready; or a `file` to upload. */
-  docId?: string;
-  /** A PDF, kept as a document of yours with the job. */
-  file?: Blob;
-  fileName?: string;
-  /** Where a file is kept. */
-  collectionId?: string;
-  folderId?: string;
+  /**
+   * `true` keeps the job, with its result, until it is deleted, at no
+   * charge. Default: deleted 7 days after it ends.
+   */
+  persistResults?: boolean;
   signal?: AbortSignal;
+}
+
+export interface DeleteClassifyResponse {
+  id: string;
+  deleted: true;
 }
 
 export interface SplitType {
@@ -667,8 +675,11 @@ export interface SplitDocument {
 export interface SplitJob {
   id: string;
   status: SplitJobStatus;
-  doc_id: string;
+  /** `null` for a PDF sent with the job. */
+  doc_id: string | null;
   configuration: SplitConfiguration;
+  /** Whether the job, with its result, is kept until it is deleted. */
+  persist_results: boolean;
   created_at: string;
   updated_at: string;
   /** Present once completed: every page, in page order. */
@@ -681,15 +692,17 @@ export interface SplitJob {
   finished_at?: string;
 }
 
-export interface CreateSplitOptions {
+export interface CreateSplitOptions extends JobSource {
   configuration: SplitConfiguration;
-  /** An uploaded document whose pages are ready; or a `file` to upload. */
-  docId?: string;
-  /** A PDF, kept as a document of yours with the job. */
-  file?: Blob;
-  fileName?: string;
-  /** Where a file is kept. */
-  collectionId?: string;
-  folderId?: string;
+  /**
+   * `true` keeps the job, with its result, until it is deleted, at no
+   * charge. Default: deleted 7 days after it ends.
+   */
+  persistResults?: boolean;
   signal?: AbortSignal;
+}
+
+export interface DeleteSplitResponse {
+  id: string;
+  deleted: true;
 }
