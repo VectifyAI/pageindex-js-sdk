@@ -218,25 +218,28 @@ export class PageIndexApi {
    * headings in reading order, or is `null` before it has an outline.
    * `outline_structure` tells which outline `result` is (`null` for a Flash
    * or v1 tree), and `index_status` whether a build is still going on.
-   * With `format: "text"`, `result.outline` is the outline as lines of text,
-   * about half the tokens, to give an LLM.
+   * `result.outline` is the outline as lines of text, about half the tokens,
+   * to give an LLM; with `format: "json"`, the headings as a list.
    */
   async getOutline(
     docId: string,
-    options: GetOutlineOptions & { format: "text" },
+    options: GetOutlineOptions & { format: "json" },
+  ): Promise<GetOutlineResponse>;
+  async getOutline(
+    docId: string,
+    options?: (GetOutlineOptions & { format?: "text" }) | AbortSignal,
   ): Promise<GetOutlineTextResponse>;
   async getOutline(
     docId: string,
     options?: GetOutlineOptions | AbortSignal,
-  ): Promise<GetOutlineResponse>;
-  async getOutline(
-    docId: string,
-    options?: GetOutlineOptions | AbortSignal,
   ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
-    const { format, outlineStructure, signal } =
-      options instanceof AbortSignal ? { signal: options } : (options ?? {});
+    const {
+      format = "text",
+      outlineStructure,
+      signal,
+    } = options instanceof AbortSignal ? { signal: options } : (options ?? {});
     const text =
-      format && format !== "json" && !outlineStructure
+      format !== "json" && !outlineStructure
         ? `&format=${encodeURIComponent(format)}`
         : "";
     const read = await this.request<GetOutlineResponse>(
@@ -281,17 +284,31 @@ export class PageIndexApi {
    */
   async waitOutline(
     docId: string,
+    outlineStructure: OutlineStructure | undefined,
+    options: WaitOutlineOptions & { format: "json" },
+  ): Promise<GetOutlineResponse>;
+  async waitOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+    options?: WaitOutlineOptions & { format?: "text" },
+  ): Promise<GetOutlineTextResponse>;
+  async waitOutline(
+    docId: string,
     outlineStructure?: OutlineStructure,
     options?: WaitOutlineOptions,
-  ): Promise<GetOutlineResponse> {
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
     const timeout = options?.timeout ?? DEFAULT_DOCUMENT_TIMEOUT;
     const deadline = Date.now() + timeout;
+    const signal = options?.signal;
     let interval = 2000;
     let pollFailures = 0;
     while (true) {
-      let read: GetOutlineResponse | undefined;
+      let read: GetOutlineResponse | GetOutlineTextResponse | undefined;
       try {
-        read = await this.getOutline(docId, options?.signal);
+        read =
+          options?.format === "json"
+            ? await this.getOutline(docId, { format: "json", signal })
+            : await this.getOutline(docId, { signal });
         pollFailures = 0;
       } catch (error) {
         if (options?.signal?.aborted) throw error;
@@ -778,22 +795,22 @@ export class PageIndexApi {
   }
 
   /**
-   * An outline job, with its outline once it is completed: with
-   * `format: "text"`, as lines of text, as `getOutline()` gives them.
+   * An outline job, with its outline once it is completed: as lines of text,
+   * as `getOutline()` gives them, or with `format: "json"` as a list.
    */
   async getOutlineJob(
     jobId: string,
-    options: { format: "text"; signal?: AbortSignal },
-  ): Promise<OutlineJob<string>>;
+    options: { format: "json"; signal?: AbortSignal },
+  ): Promise<OutlineJob>;
   async getOutlineJob(
     jobId: string,
-    options?: { format?: "json"; signal?: AbortSignal },
-  ): Promise<OutlineJob>;
+    options?: { format?: "text"; signal?: AbortSignal },
+  ): Promise<OutlineJob<string>>;
   async getOutlineJob(
     jobId: string,
     options?: { format?: "json" | "text"; signal?: AbortSignal },
   ): Promise<OutlineJob | OutlineJob<string>> {
-    const text = options?.format === "text" ? "?format=text" : "";
+    const text = options?.format === "json" ? "" : "?format=text";
     return this.request<OutlineJob>(
       `/outline/${encodeURIComponent(jobId)}/${text}`,
       { signal: options?.signal },

@@ -246,10 +246,10 @@ describe("collections and outlines", () => {
       ["POST", "/doc/pi-1/index", { outline_structure: "hierarchical" }],
       ["POST", "/doc/pi-1/index", { tier: "pro" }],
       ["POST", "/doc/pi-1/index", undefined],
-      ["GET", "/doc/pi-1/?type=outline", undefined],
+      ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
       ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
       ["GET", "/doc/pi-1/?type=outline", undefined],
-      ["GET", "/doc/pi-1/?type=outline", undefined],
+      ["GET", "/doc/pi-1/?type=outline&format=text", undefined],
     ]);
   });
 
@@ -265,13 +265,13 @@ describe("collections and outlines", () => {
       tier: "standard",
       result: { pages: 9, outline },
     }));
-    const flat = await api().getOutline("pi-1", { outlineStructure: "flat" });
+    const flat = await api().getOutline("pi-1", {
+      outlineStructure: "flat",
+      format: "json",
+    });
     expect(flat.outline_structure).toBe("flat");
     expect(flat.result?.outline[0]).toEqual({ title: "Our Company", page: 4 });
-    const text = await api().getOutline("pi-1", {
-      outlineStructure: "flat",
-      format: "text",
-    });
+    const text = await api().getOutline("pi-1", { outlineStructure: "flat" });
     expect(text.result?.outline).toBe(
       "p.4 Our Company\np.5 Our Markets|Data Center",
     );
@@ -313,7 +313,7 @@ describe("outline jobs", () => {
     });
     expect(job.id).toBe("otl_1");
     await client.getOutlineJob("otl_1");
-    await client.getOutlineJob("otl_1", { format: "text" });
+    await client.getOutlineJob("otl_1", { format: "json" });
     await client.deleteOutlineJob("otl_1");
     expect(sent.map((r) => [r.method, r.path, r.form])).toEqual([
       [
@@ -321,8 +321,8 @@ describe("outline jobs", () => {
         "/outline/",
         { outline_structure: "hierarchical", tier: "pro" },
       ],
-      ["GET", "/outline/otl_1/", undefined],
       ["GET", "/outline/otl_1/?format=text", undefined],
+      ["GET", "/outline/otl_1/", undefined],
       ["DELETE", "/outline/otl_1/", undefined],
     ]);
     // No folder scope: the PDF is not kept as a document.
@@ -382,8 +382,11 @@ describe("waitOutline", () => {
     const read = await api().waitOutline("pi-1", "hierarchical");
     expect(read.result?.pages).toBe(2);
     expect(sent.map((r) => r.path)).toEqual(
-      Array(3).fill("/doc/pi-1/?type=outline"),
+      Array(3).fill("/doc/pi-1/?type=outline&format=text"),
     );
+    statuses.push("completed");
+    await api().waitOutline("pi-1", "hierarchical", { format: "json" });
+    expect(sent[3]?.path).toBe("/doc/pi-1/?type=outline");
   });
 
   it("rejects when the build failed, kept another outline, or ran out of time", async () => {

@@ -165,6 +165,8 @@ export interface BuildOutlineOptions {
 export interface WaitOutlineOptions extends WaitDocumentOptions {
   /** Rejects unless the outline built is of this tier or a higher one. */
   tier?: OutlineTier;
+  /** The outline's format, as in `getOutline()`: `"text"` (the default) or `"json"`. */
+  format?: "json" | "text";
 }
 
 /** A heading of an outline, in reading order. `level` is 1 for a top heading; a flat outline has none. */
@@ -189,11 +191,11 @@ export interface GetOutlineResponse {
 
 export interface GetOutlineOptions {
   /**
-   * `"json"` (the default) gives the headings as a list. `"text"` gives them
-   * as lines of text, about half the tokens, to give an LLM: a flat outline a
-   * line a page, as `p.5 Our Markets|Data Center`, any other a line a
-   * heading, four spaces of indent a level below 1 and its page after it, as
-   * `Our Company p.4`.
+   * `"text"` (the default) gives the headings as lines of text, about half
+   * the tokens of the list, to give an LLM: a flat outline a line a page, as
+   * `p.5 Our Markets|Data Center`, any other a line a heading, four spaces of
+   * indent a level below 1 and its page after it, as `Our Company p.4`.
+   * `"json"` gives them as a list.
    */
   format?: "json" | "text";
   /**
@@ -206,7 +208,7 @@ export interface GetOutlineOptions {
   signal?: AbortSignal;
 }
 
-/** `getOutline()` with `format: "text"`: `result.outline` is the outline as lines of text. */
+/** `getOutline()` in text, its default: `result.outline` is the outline as lines of text. */
 export interface GetOutlineTextResponse
   extends Omit<GetOutlineResponse, "result"> {
   result?: { pages: number; outline: string } | null;
@@ -512,7 +514,8 @@ export interface DeleteExtractResponse {
  * An outline job: the outline of a PDF sent with it, which is not kept as a
  * document. The PDF is deleted 48 hours after the job ends, and the job,
  * with its outline, 7 days after, unless it persists its results.
- * `Outline` is `OutlineHeading[]`, or `string` with `format: "text"`.
+ * `Outline` is `string`, the outline as text, or `OutlineHeading[]` with
+ * `format: "json"`.
  */
 export interface OutlineJob<Outline = OutlineHeading[]> {
   id: string;

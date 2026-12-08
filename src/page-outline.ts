@@ -29,8 +29,8 @@ export interface PageOutlineOptions {
   outlineStructure?: OutlineStructure;
   /**
    * `"text"` (the default) gives the headings as lines of text, about half
-   * the tokens of the list, as `getOutline()` of `PageIndexApi` gives them
-   * with `format: "text"`; `"json"` as a list. With `wait: false`, pass it to
+   * the tokens of the list, as `getOutline()` of `PageIndexApi` gives them;
+   * `"json"` as a list. With `wait: false`, pass it to
    * `waitOutline()` or `getOutline()`.
    */
   format?: "json" | "text";
@@ -197,8 +197,8 @@ export class PageOutlineClient {
   ): Promise<OutlineJob | OutlineJob<string>> {
     const api = this.documents.api;
     return format === "json"
-      ? api.getOutlineJob(jobId, { signal })
-      : api.getOutlineJob(jobId, { format: "text", signal });
+      ? api.getOutlineJob(jobId, { format: "json", signal })
+      : api.getOutlineJob(jobId, { signal });
   }
 
   private async done(
