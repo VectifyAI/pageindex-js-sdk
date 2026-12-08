@@ -1,3 +1,16 @@
+# [0.15.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.2...v0.15.0) (2026-12-08)
+
+
+* feat(tools)!: drop the metadata query ([#21](https://github.com/VectifyAI/pageindex-js-sdk/issues/21)) ([918e75c](https://github.com/VectifyAI/pageindex-js-sdk/commit/918e75ce0b08a39a46d3f5b970b33a90198a465e))
+
+
+### BREAKING CHANGES
+
+* getMetadataSchema(), MetadataFilter, MetadataCondition and
+MetadataAggregate are removed, and listDocuments() and searchDocuments() no
+longer take metadataFilter, sort, aggregates or groupBy. The server refuses
+a call that passes them. listDocuments() returns the browseDocuments() result.
+
 ## [0.14.2](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.1...v0.14.2) (2026-12-01)
 
 
