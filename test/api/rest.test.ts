@@ -567,6 +567,71 @@ describe("pageImage", () => {
       code: "NOT_FOUND",
       statusCode: 404,
     });
+    await expect(api().getPageImage("pi-1", 99)).rejects.toMatchObject({
+      code: "NOT_FOUND",
+    });
+  });
+
+  it("gives the page's URL with getPageImage()", async () => {
+    const sent = serve(() => ({
+      images: [{ page: 3, url: "https://bucket.test/page-3.jpg" }],
+    }));
+    expect(await api().getPageImage("pi/1", 3)).toBe(
+      "https://bucket.test/page-3.jpg",
+    );
+    expect(sent.map((r) => r.path)).toEqual([
+      "/doc/s3/pi%2F1/images?start=3&end=3",
+    ]);
+  });
+
+  it("renders a box of the page with the API key, and passes on a 422", async () => {
+    const sent: { url: string; headers?: HeadersInit }[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        sent.push({ url: String(input), headers: init?.headers });
+        return new Response(new Uint8Array([0xff, 0xd8]));
+      }),
+    );
+
+    const crop = await api().pageImage("pi-1", 12, {
+      box: [0.1, 0.4, 0.9, 0.7],
+    });
+
+    expect(crop).toEqual(new Uint8Array([0xff, 0xd8]));
+    expect(sent).toHaveLength(1);
+    const url = new URL(sent[0]?.url ?? "");
+    expect(url.pathname).toBe("/doc/s3/pi-1/images/region");
+    expect(Object.fromEntries(url.searchParams)).toEqual({
+      page: "12",
+      box: "0.1,0.4,0.9,0.7",
+    });
+    expect(sent[0]?.headers).toEqual({ api_key: "k" });
+
+    serve(() => [422, { detail: "box must be four numbers from 0 to 1." }]);
+    const error = await api()
+      .pageImage("pi-1", 12, { box: [0.9, 0.4, 0.1, 0.7] })
+      .catch((e) => e);
+    expect(error.statusCode).toBe(422);
+    expect(error.message).toBe("box must be four numbers from 0 to 1.");
+  });
+
+  it("still takes a signal in place of the options", async () => {
+    const controller = new AbortController();
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: string | URL, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return String(input).startsWith("https://api.test")
+          ? Response.json({
+              images: [{ page: 1, url: "https://bucket.test/page-1.jpg" }],
+            })
+          : new Response(new Uint8Array([0xff]));
+      }),
+    );
+    await api().pageImage("pi-1", 1, controller.signal);
+    expect(signals).toEqual([controller.signal, controller.signal]);
   });
 });
 
