@@ -10,7 +10,13 @@ import type {
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
-import { type FileInput, readFileInput, sleep } from "./internal.js";
+import {
+  type FileInput,
+  readFileInput,
+  sleep,
+  targetPagesOf,
+  warnStoredAs,
+} from "./internal.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
 /** The collection that files given to `extract()` are uploaded to by default. */
@@ -55,6 +61,11 @@ export interface PageExtractOptions {
    * any collection. Default: `"Page Extract"`.
    */
   collection?: string | null;
+  /**
+   * The ID of the folder a file is uploaded to, in place of `collection`:
+   * naming a collection too is refused.
+   */
+  folderId?: string;
   /** The name to store a file under. Default: the file's own name. */
   fileName?: string;
   signal?: AbortSignal;
@@ -77,8 +88,8 @@ export interface WaitExtractOptions {
  * ```
  *
  * A file is uploaded to the "Page Extract" collection, with no outline
- * built. The documents are the ones `PageIndexClient` and `PageSearchClient`
- * see with the same key; `client.documents` is that `PageIndexClient`.
+ * built. The documents are the ones every other client sees with the same
+ * key; `client.documents` is that `PageIndexClient`.
  */
 export class PageExtractClient {
   readonly documents: PageIndexClient;
@@ -122,6 +133,7 @@ export class PageExtractClient {
   ): Promise<ExtractJob<T>> {
     const api = this.documents.api;
     const configuration = configurationOf(schema, options);
+    const collection = collectionOf(options, PAGE_EXTRACT_COLLECTION);
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
     const remaining = () => Math.max(0, deadline - Date.now());
@@ -137,12 +149,13 @@ export class PageExtractClient {
       docId = document;
     } else {
       const file = await readFileInput(document, options.fileName);
-      const collection =
-        options.collection === undefined
-          ? PAGE_EXTRACT_COLLECTION
-          : options.collection;
       for (let last = false; ; last = true) {
-        const stored = await this.store(file, collection, configuration);
+        const stored = await this.store(
+          file,
+          collection,
+          options.folderId,
+          configuration,
+        );
         if (stored.extract_job_id) {
           const job = await this.readStarted<T>(
             stored.extract_job_id,
@@ -255,6 +268,7 @@ export class PageExtractClient {
   private async store(
     file: { blob: Blob; fileName: string },
     collection: string | null,
+    folderId: string | undefined,
     configuration: ExtractConfiguration,
   ): Promise<SubmitDocumentResponse> {
     const upload = async () =>
@@ -264,6 +278,7 @@ export class PageExtractClient {
           this.collections,
           collection,
         ),
+        folderId,
         index: false,
         extract: configuration,
       });
@@ -298,7 +313,7 @@ export class PageExtractClient {
       if (signal?.aborted) throw error;
       throw new PageIndexError(
         `The upload started extract job ${jobId}, which could not be read: ${(error as Error).message}. It may be running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-        error instanceof PageIndexError ? error.code : undefined,
+        error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
         { jobId },
         error instanceof PageIndexError ? error.statusCode : undefined,
       );
@@ -313,22 +328,25 @@ export class PageExtractClient {
   ): Promise<ExtractJob<T>> {
     const api = this.documents.api;
     let current = job;
+    let pollFailures = 0;
     while (current.status === "pending" || current.status === "running") {
       if (Date.now() > deadline) {
         throw new PageIndexError(
           `Extract job ${current.id} is still ${current.status} after ${Math.round(timeout / 1000)}s. It goes on running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-          undefined,
+          "INTERNAL_ERROR",
           { job: current },
         );
       }
       await sleep(POLL_INTERVAL, signal);
       try {
         current = await api.getExtract<T>(current.id, signal);
+        pollFailures = 0;
       } catch (error) {
         if (signal?.aborted) throw error;
+        if (++pollFailures < 3 && !refusedRead(error)) continue;
         throw new PageIndexError(
           `Could not read extract job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-          error instanceof PageIndexError ? error.code : undefined,
+          error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
           { job: current },
           error instanceof PageIndexError ? error.statusCode : undefined,
         );
@@ -337,7 +355,7 @@ export class PageExtractClient {
     if (current.status !== "completed") {
       throw new PageIndexError(
         `Extract job ${current.id} ${current.status}${current.error_message ? `: ${current.error_message}` : "."}`,
-        undefined,
+        "INTERNAL_ERROR",
         { job: current },
       );
     }
@@ -402,9 +420,7 @@ function configurationOf(
     tier: options.tier ?? "standard",
   };
   if (options.pages !== undefined) {
-    configuration.target_pages = Array.isArray(options.pages)
-      ? `${options.pages[0]}-${options.pages[1]}`
-      : String(options.pages);
+    configuration.target_pages = targetPagesOf(options.pages);
   }
   if (options.citeSources) configuration.cite_sources = true;
   if (options.systemPrompt) configuration.system_prompt = options.systemPrompt;
@@ -432,6 +448,54 @@ export async function failedOrDeleted(
   } catch {
     return false;
   }
+}
+
+/**
+ * The collection a file goes to: `collection`, by default `fallback`; with
+ * `folderId`, none. Naming a collection and a folder is refused. Page Classify
+ * and Page Split place their files the same way.
+ */
+export function collectionOf(
+  options: { collection?: string | null; folderId?: string },
+  fallback: string,
+): string | null {
+  if (options.folderId === undefined) {
+    return options.collection === undefined ? fallback : options.collection;
+  }
+  if (options.collection !== undefined && options.collection !== null) {
+    throw new PageIndexError(
+      "Pass collection or folderId, not both.",
+      "INVALID_INPUT",
+    );
+  }
+  return null;
+}
+
+/**
+ * Warns when a file sent with a job was stored under another name. The job has
+ * started: a failed read of the name gives no warning.
+ */
+export async function warnJobFileStoredAs(
+  api: PageIndexApi,
+  fileName: string,
+  docId: string,
+  signal?: AbortSignal,
+): Promise<void> {
+  try {
+    warnStoredAs(fileName, (await api.getDocument(docId, signal)).name);
+  } catch {
+    // The name is unknown: no warning.
+  }
+}
+
+/**
+ * A job read refused for good (401, 403, 404): waiting rejects at once. Any
+ * other failed read is tried again, up to three in a row. Page Classify and
+ * Page Split wait the same way.
+ */
+export function refusedRead(error: unknown): boolean {
+  const status = error instanceof PageIndexError ? error.statusCode : undefined;
+  return status === 401 || status === 403 || status === 404;
 }
 
 /**

@@ -9,7 +9,12 @@ import type {
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
-import { type FileInput, readFileInput } from "./internal.js";
+import {
+  type FileInput,
+  pageBoundsOf,
+  readFileInput,
+  renamed,
+} from "./internal.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
 /** Documents whose pages are searched at once, across documents. */
@@ -21,12 +26,20 @@ export interface PageSearchUploadOptions {
   /** The name to store the file under. Default: the file's own name. */
   fileName?: string;
   /** The ID of the collection to store it in. */
+  collectionId?: string;
+  /**
+   * The ID of the folder to store it in, in place of a collection: passing
+   * `collectionId` too is refused with HTTP 400.
+   */
+  folderId?: string;
+  /** @deprecated Use `collectionId`. */
   collection?: string;
   /** Your own tags for the document. */
   metadata?: DocumentTags;
   /**
-   * Resolve once its pages can be searched (default), up to `timeout`. Rejects
-   * if its processing failed or is not done in time. `false` resolves at once.
+   * Resolve once its pages can be searched (default), up to `timeout`, with
+   * `status: "completed"`. Rejects if its processing failed or is not done in
+   * time. `false` resolves at once.
    */
   wait?: boolean;
   /** Milliseconds to wait. Default: 1,800,000 (30 minutes). */
@@ -49,32 +62,48 @@ interface SearchOptionsBase {
 /** Search one document's pages. */
 export interface SearchOneDocumentOptions extends SearchOptionsBase {
   /** The document's ID. A document still processing rejects with HTTP 409. */
-  document: string;
-  /** The first page to search, from 1. */
+  docId?: string;
+  /**
+   * Search these pages only: `"3-9"`, `[3, 9]` or `3`. `[30, null]` runs to
+   * the last page, and `[null, 9]` from the first.
+   */
+  pages?: string | number | [number | null, number | null];
+  /** @deprecated Use `docId`. */
+  document?: string;
+  /** @deprecated Use `pages`. */
   startPage?: number;
-  /** The last page to search, included. */
+  /** @deprecated Use `pages`. */
   endPage?: number;
-  documents?: undefined;
-  collection?: undefined;
-  folder?: undefined;
+  collectionId?: undefined;
+  folderId?: undefined;
   recursive?: undefined;
   filter?: undefined;
   maxDocuments?: undefined;
   documentTopK?: undefined;
+  documents?: undefined;
+  collection?: undefined;
+  folder?: undefined;
 }
 
 /** Search across documents: the most relevant are found first. */
 export interface SearchAcrossDocumentsOptions extends SearchOptionsBase {
+  /** Search among these documents, by ID. */
+  docId?: string[];
+  /** Search among a collection's documents, by its ID. */
+  collectionId?: string;
+  /** Search among a folder's documents, by its ID; `"root"` is the library root. */
+  folderId?: string;
+  /** @deprecated Use `docId`. */
+  documents?: string[];
+  /** @deprecated Use `collectionId`. */
+  collection?: string;
+  /** @deprecated Use `folderId`. */
+  folder?: string;
+  pages?: undefined;
   document?: undefined;
   startPage?: undefined;
   endPage?: undefined;
-  /** Search among these documents, by ID. */
-  documents?: string[];
-  /** Search among a collection's documents, by its ID. */
-  collection?: string;
-  /** Search among a folder's documents, by its ID; `"root"` is the library root. */
-  folder?: string;
-  /** With `folder`, the documents of its descendant folders too. */
+  /** With `folderId`, the documents of its descendant folders too. */
   recursive?: boolean;
   /** Search among the documents whose metadata meets it, e.g. `{ year: { $gte: 2023 } }`. */
   filter?: DocumentFilter;
@@ -96,7 +125,7 @@ export interface PageSearchDocument {
   folderId: string | null;
   collectionId: string | null;
   metadata: DocumentTags | null;
-  /** How likely the document holds the answer, 0 to 1; `null` for the one named with `document`. */
+  /** How likely the document holds the answer, 0 to 1; `null` for the one named with one `docId`. */
   relevance: number | null;
   /** The pages that help answer the question, most relevant first. */
   pages: SearchedPage[];
@@ -128,13 +157,22 @@ export interface PageSearchResult {
 }
 
 export interface PageSearchDocumentsOptions {
-  /** Judge only these documents. Without it, every document in scope, up to 1,000. */
-  documentIds?: string[];
+  /**
+   * Judge only these documents: one ID, or a list. Without it, every document
+   * in scope, up to 1,000; more is refused with HTTP 400.
+   */
+  docId?: string | string[];
   /** A collection's ID. */
-  collection?: string;
+  collectionId?: string;
   /** A folder's ID; `"root"` is the library root. */
+  folderId?: string;
+  /** @deprecated Use `docId`. */
+  documentIds?: string[];
+  /** @deprecated Use `collectionId`. */
+  collection?: string;
+  /** @deprecated Use `folderId`. */
   folder?: string;
-  /** With `folder`, the documents of its descendant folders too. */
+  /** With `folderId`, the documents of its descendant folders too. */
   recursive?: boolean;
   filter?: DocumentFilter;
   /**
@@ -153,12 +191,12 @@ export interface PageSearchDocumentsOptions {
  * ```ts
  * const client = new PageSearchClient(); // reads PAGEINDEX_API_KEY
  * const doc = await client.upload({ path: "report.pdf" });
- * await client.search("What was revenue in 2024?", { document: doc.doc_id });
+ * await client.search("What was revenue in 2024?", { docId: doc.doc_id });
  * ```
  *
  * `upload()` stores a document's pages and builds no outline. The
- * documents are the ones `PageIndexClient` and `PageExtractClient` see with
- * the same key; `client.documents` is that `PageIndexClient`.
+ * documents are the ones every other client sees with the same key;
+ * `client.documents` is that `PageIndexClient`.
  */
 export class PageSearchClient {
   readonly documents: PageIndexClient;
@@ -187,19 +225,25 @@ export class PageSearchClient {
     options: PageSearchUploadOptions = {},
   ): Promise<SubmitDocumentResponse> {
     const api = this.documents.api;
+    const collectionId = renamed(
+      "upload",
+      "collectionId",
+      options.collectionId,
+      { collection: options.collection },
+    );
     const { blob, fileName } = await readFileInput(file, options.fileName);
     const result = await api.submitDocument(blob, fileName, {
-      collectionId: options.collection,
+      collectionId,
+      folderId: options.folderId,
       metadata: options.metadata,
       index: false,
     });
-    if (options.wait !== false) {
-      await api.waitDocument(result.doc_id, {
-        timeout: options.timeout ?? DEFAULT_UPLOAD_TIMEOUT,
-        signal: options.signal,
-      });
-    }
-    return result;
+    if (options.wait === false) return result;
+    await api.waitDocument(result.doc_id, {
+      timeout: options.timeout ?? DEFAULT_UPLOAD_TIMEOUT,
+      signal: options.signal,
+    });
+    return { ...result, status: "completed" };
   }
 
   /**
@@ -207,9 +251,9 @@ export class PageSearchClient {
    * the documents they are in.
    *
    * ```ts
-   * client.search(questions, { document: docId });          // one document's pages
-   * client.search(questions, { collection: collectionId }); // across documents
-   * client.search(questions);                               // across all of yours
+   * client.search(questions, { docId });        // one document's pages
+   * client.search(questions, { collectionId }); // across documents
+   * client.search(questions);                   // across all of yours
    * ```
    *
    * Across documents, the most relevant documents for each question are found
@@ -217,35 +261,60 @@ export class PageSearchClient {
    * searched: the documents likely to answer, at most `maxDocuments`, or
    * exactly `documentTopK`. Every page searched is charged, and across
    * documents every document judged too.
+   *
+   * `document`, `documents`, `collection` and `folder` are the earlier names
+   * of `docId` (one ID, a list), `collectionId` and `folderId`, and
+   * `startPage` and `endPage` those of `pages`: they still work.
    */
   async search(
     questions: string | string[],
     options: PageSearchOptions = {},
   ): Promise<PageSearchResult> {
     const asked = typeof questions === "string" ? [questions] : [...questions];
+    const docId = renamed<string | string[]>("search", "docId", options.docId, {
+      document: options.document,
+      documents: options.documents,
+    });
+    const collectionId = renamed(
+      "search",
+      "collectionId",
+      options.collectionId,
+      { collection: options.collection },
+    );
+    const folderId = renamed("search", "folderId", options.folderId, {
+      folder: options.folder,
+    });
+    let pages = options.pages;
+    if (options.startPage !== undefined || options.endPage !== undefined) {
+      if (pages !== undefined) {
+        throw invalid(
+          "search takes pages once: startPage and endPage are its earlier names.",
+        );
+      }
+      pages = [options.startPage ?? null, options.endPage ?? null];
+    }
+    const [first, last] =
+      pages === undefined ? [null, null] : pageBoundsOf(pages);
     const across =
       Boolean(options.recursive) ||
       [
-        options.documents,
-        options.collection,
-        options.folder,
+        collectionId,
+        folderId,
         options.filter,
         options.maxDocuments,
         options.documentTopK,
       ].some((value) => value !== undefined);
 
-    if (options.document !== undefined) {
+    if (typeof docId === "string") {
       if (across) {
         throw invalid(
-          "search takes document alone, or documents, collection, folder, recursive, filter, maxDocuments and documentTopK.",
+          "search takes one docId alone, or a list of them, collectionId, folderId, recursive, filter, maxDocuments and documentTopK.",
         );
       }
-      return this.searchOneDocument(asked, options as SearchOneDocumentOptions);
+      return this.searchOneDocument(asked, docId, first, last, options);
     }
-    if (options.startPage !== undefined || options.endPage !== undefined) {
-      throw invalid(
-        "startPage and endPage are for one document: pass document.",
-      );
+    if (pages !== undefined) {
+      throw invalid("pages is for one document: pass its docId.");
     }
     if (
       options.maxDocuments !== undefined &&
@@ -258,23 +327,44 @@ export class PageSearchClient {
     if (!(most >= 1 && most <= 10)) {
       throw invalid("maxDocuments and documentTopK are from 1 to 10.");
     }
-    return this.searchAcrossDocuments(asked, options, most);
+    return this.searchAcrossDocuments(
+      asked,
+      { docId, collectionId, folderId },
+      options as SearchAcrossDocumentsOptions,
+      most,
+    );
   }
 
   /**
    * Asks up to 10 questions of your documents. For each, the documents likely
    * to hold the answer, most relevant first; `search()` then finds the pages.
    * Every document judged is charged.
+   *
+   * `documentIds`, `collection` and `folder` are the earlier names of
+   * `docId`, `collectionId` and `folderId`: they still work.
    */
-  searchDocuments(
+  async searchDocuments(
     questions: string | string[],
     options: PageSearchDocumentsOptions = {},
   ): Promise<SearchDocumentsResponse> {
+    const docId = renamed<string | string[]>(
+      "searchDocuments",
+      "docId",
+      options.docId,
+      { documentIds: options.documentIds },
+    );
     return this.documents.api.searchDocuments({
       questions: typeof questions === "string" ? [questions] : [...questions],
-      documentIds: options.documentIds,
-      collectionId: options.collection,
-      folderId: options.folder,
+      documentIds: typeof docId === "string" ? [docId] : docId,
+      collectionId: renamed(
+        "searchDocuments",
+        "collectionId",
+        options.collectionId,
+        { collection: options.collection },
+      ),
+      folderId: renamed("searchDocuments", "folderId", options.folderId, {
+        folder: options.folder,
+      }),
       recursive: options.recursive,
       metadataFilter: options.filter,
       topK: options.topK,
@@ -284,10 +374,13 @@ export class PageSearchClient {
 
   private async searchOneDocument(
     questions: string[],
-    options: SearchOneDocumentOptions,
+    docId: string,
+    first: number | null,
+    last: number | null,
+    options: SearchOptionsBase,
   ): Promise<PageSearchResult> {
     const api = this.documents.api;
-    const info = await api.getDocument(options.document, options.signal);
+    const info = await api.getDocument(docId, options.signal);
     const entry = {
       id: info.id,
       name: info.name ?? null,
@@ -296,12 +389,12 @@ export class PageSearchClient {
       collectionId: info.collectionId ?? null,
       metadata: info.metadata ?? null,
     };
-    const found = await api.searchPages(options.document, {
+    const found = await api.searchPages(docId, {
       questions,
       topK: options.topK,
       includeText: options.includeText,
-      startPage: options.startPage,
-      endPage: options.endPage,
+      startPage: first ?? undefined,
+      endPage: last ?? undefined,
       signal: options.signal,
     });
     return {
@@ -326,6 +419,7 @@ export class PageSearchClient {
 
   private async searchAcrossDocuments(
     questions: string[],
+    scope: { docId?: string[]; collectionId?: string; folderId?: string },
     options: SearchAcrossDocumentsOptions,
     most: number,
   ): Promise<PageSearchResult> {
@@ -333,9 +427,9 @@ export class PageSearchClient {
     const started = Date.now();
     const judged = await api.searchDocuments({
       questions,
-      documentIds: options.documents,
-      collectionId: options.collection,
-      folderId: options.folder,
+      documentIds: scope.docId,
+      collectionId: scope.collectionId,
+      folderId: scope.folderId,
       recursive: options.recursive,
       metadataFilter: options.filter,
       topK: options.documentTopK,

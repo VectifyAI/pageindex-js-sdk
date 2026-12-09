@@ -40,8 +40,16 @@ export interface SubmitDocumentOptions {
 
 export interface SubmitDocumentResponse {
   doc_id: string;
-  /** The stored name; a taken name gains a numeric suffix. */
+  /**
+   * The stored name; a taken name gains a numeric suffix, and the upload
+   * warns.
+   */
   name?: string;
+  /**
+   * `"queued"`, or `"completed"` once `PageSearchClient.upload()` has waited
+   * for the pages.
+   */
+  status?: string;
   /** The same file was stored already; this is that document. */
   duplicate?: boolean;
   /** With `extract`: the job the upload started. */
@@ -69,7 +77,12 @@ export interface WaitDocumentOptions {
 export interface ListDocumentsOptions {
   limit?: number;
   offset?: number;
+  /** Defaults to the client's `folderScope` when no `collectionId` is given. */
   folderId?: string;
+  /** A collection's documents. */
+  collectionId?: string;
+  /** The documents whose metadata meets it, e.g. `{ year: { $gte: 2023 } }`. */
+  metadataFilter?: DocumentFilter;
 }
 
 export interface DocumentItem {
@@ -255,7 +268,17 @@ export interface CreateCollectionResponse {
 export interface DeleteCollectionResponse {
   collection_id: string;
   deleted: true;
+  /** Over every try, when a server error cut one short. */
   deleted_documents?: number;
+}
+
+export interface DeleteFolderResponse {
+  folder_id: string;
+  deleted: true;
+  /** Over every try, when a server error cut one short; so is `deleted_folders`. */
+  deleted_documents?: number;
+  deleted_folders?: number;
+  surviving_folders?: number;
 }
 
 /**

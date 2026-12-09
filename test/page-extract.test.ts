@@ -514,3 +514,116 @@ describe("PageExtractClient jobs", () => {
     expect(error.statusCode).toBe(409);
   });
 });
+
+describe("PageExtractClient pages, folders and job reads", () => {
+  const pending = [202, { id: "ext_1", status: "pending" }];
+
+  it("refuses pages it cannot read, and sends nothing", async () => {
+    const sent = serve(() => ({}));
+    for (const pages of [[5, 7, 9], [9, 3], [0, 3], 0, 2.5, "", "  "]) {
+      const error = await client()
+        // biome-ignore lint/suspicious/noExplicitAny: invalid on purpose
+        .extract("pi-1", object, { pages: pages as any })
+        .catch((e) => e);
+      expect(error, JSON.stringify(pages)).toBeInstanceOf(PageIndexError);
+      expect(error.code).toBe("INVALID_INPUT");
+    }
+    expect(sent).toEqual([]);
+  });
+
+  it("keeps a file in the folder named, in place of a collection", async () => {
+    const sent = serve(({ path }) =>
+      path === "/doc/"
+        ? { doc_id: "pi-1", name: "document.pdf", extract_job_id: "ext_1" }
+        : { id: "ext_1", status: "pending" },
+    );
+    await client().extract(pdf, object, { folderId: "f-1", wait: false });
+    await client().extract(pdf, object, {
+      folderId: "f-1",
+      collection: null,
+      wait: false,
+    });
+    expect(
+      sent.filter((r) => r.path === "/doc/").map((r) => r.form?.folder_id),
+    ).toEqual(["f-1", "f-1"]);
+    expect(sent.some((r) => r.path.startsWith("/collection"))).toBe(false);
+
+    const both = await client()
+      .extract(pdf, object, { folderId: "f-1", collection: "Invoices" })
+      .catch((e) => e);
+    expect(both.code).toBe("INVALID_INPUT");
+  });
+
+  it("warns when the file is stored under another name", async () => {
+    const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
+    try {
+      serve(({ path }) =>
+        path === "/collections/"
+          ? { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 }
+          : path === "/doc/"
+            ? { doc_id: "pi-1", name: "sample_1.pdf", extract_job_id: "ext_1" }
+            : { id: "ext_1", status: "pending" },
+      );
+      await client().extract({ path: samplePath }, object, { wait: false });
+      expect(warn).toHaveBeenCalledWith(
+        'Document "sample.pdf" was stored as "sample_1.pdf".',
+      );
+    } finally {
+      warn.mockRestore();
+    }
+  });
+
+  it("reads a job again after a failed read: gives up on the third in a row, or at once on a 404", async () => {
+    const failed = [500, { detail: "Server error." }];
+    const answers: unknown[] = [
+      pending,
+      // One failed read: the GET and the two it is sent again.
+      failed,
+      failed,
+      failed,
+      { id: "ext_1", status: "completed", extract_result: {} },
+    ];
+    let sent = serve(() => answers.shift());
+    expect((await client().extract("pi-1", object)).status).toBe("completed");
+    expect(sent).toHaveLength(5);
+
+    sent = serve(({ method }) => (method === "POST" ? pending : failed));
+    const failing = await client()
+      .extract("pi-1", object)
+      .catch((e) => e);
+    expect(failing.message).toMatch("read extract job ext_1");
+    expect(failing.statusCode).toBe(500);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(9);
+
+    sent = serve(({ method }) =>
+      method === "POST" ? pending : [404, { detail: "Job not found." }],
+    );
+    const gone = await client()
+      .extract("pi-1", object)
+      .catch((e) => e);
+    expect(gone.statusCode).toBe(404);
+    expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
+  });
+
+  it("gives a job that failed, ran out of time or could not be read an error code", async () => {
+    serve(({ method }) =>
+      method === "POST" ? pending : { id: "ext_1", status: "failed" },
+    );
+    await expect(client().extract("pi-1", object)).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+    });
+    serve(() => ({ id: "ext_1", status: "running" }));
+    await expect(
+      client().waitExtract("ext_1", { timeout: -1 }),
+    ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    // Reads that fail outside the API, such as a lost connection.
+    const offline = client();
+    vi.spyOn(offline.documents.api, "getExtract")
+      .mockResolvedValueOnce({ id: "ext_1", status: "running" } as never)
+      .mockRejectedValue(new TypeError("fetch failed"));
+    await expect(offline.waitExtract("ext_1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      message: expect.stringContaining("fetch failed"),
+    });
+  });
+});
