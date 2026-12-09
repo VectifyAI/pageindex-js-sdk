@@ -66,7 +66,7 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `getOutline(docId, options?)`              | Get the page count and outline headings, as text for an LLM; `{ format: "json" }` gives them as a list |
 | `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built, and get it as `getOutline()` does |
 | `getDocument(docId)`                       | Get document metadata                           |
-| `getPageImage(docId, page)`                | Get a short-lived URL to one page, as a JPEG    |
+| `pageImageUrl(docId, page)`                | Get a short-lived URL to one page, as a JPEG    |
 | `pageImage(docId, page, options?)`         | Get one page as JPEG bytes; `{ box: [x0, y0, x1, y1] }` gives only that part, sharper |
 | `listDocuments(options?)`                  | List a folder's or a collection's documents (paginated) |
 | `deleteDocument(docId)`                    | Delete a document                               |
@@ -370,7 +370,7 @@ try {
 | 404 | `NOT_FOUND` | The document, collection or job does not exist |
 | 409 | `INTERNAL_ERROR` | The document is still processing, or the job has already ended. Read `statusCode`, not `code` |
 | (none) | `INTERNAL_ERROR` | A job failed, or was not done within `timeout`. `details.job` is the job as last read: its `status` is `pending` or `running` if the time ran out, and the job goes on in the cloud. A failed read of the job rejects with the read's own `code` and `statusCode` |
-| (none) | `SERVICE_UNAVAILABLE` | `getPageImage()` got no URL for the page, which can succeed when tried again |
+| (none) | `SERVICE_UNAVAILABLE` | `pageImageUrl()` got no URL for the page, which can succeed when tried again |
 | (none) | `INVALID_INPUT` | The SDK refused the arguments before it sent a request |
 
 An MCP tool (`client.tools`) that fails for want of credits or for too many requests rejects with `USAGE_LIMIT_REACHED` and `statusCode` 402, or `RATE_LIMITED` and 429, as a REST call does. `details.open_url` links to the billing page.

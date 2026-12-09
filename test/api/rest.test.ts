@@ -565,7 +565,7 @@ describe("pageImage", () => {
 
     for (const call of [
       api().pageImage("pi-1", 3),
-      api().getPageImage("pi-1", 3),
+      api().pageImageUrl("pi-1", 3),
     ]) {
       const error = await call.catch((caught: unknown) => caught);
       expect(error).toMatchObject({ code: "SERVICE_UNAVAILABLE" });
@@ -573,14 +573,18 @@ describe("pageImage", () => {
     }
   });
 
-  it("gives the page's URL with getPageImage()", async () => {
+  it("gives the page's URL with pageImageUrl(), and getPageImage(), its earlier name", async () => {
     const sent = serve(() => ({
       images: [{ page: 3, url: "https://bucket.test/page-3.jpg" }],
     }));
+    expect(await api().pageImageUrl("pi/1", 3)).toBe(
+      "https://bucket.test/page-3.jpg",
+    );
     expect(await api().getPageImage("pi/1", 3)).toBe(
       "https://bucket.test/page-3.jpg",
     );
     expect(sent.map((r) => r.path)).toEqual([
+      "/doc/s3/pi%2F1/images?start=3&end=3",
       "/doc/s3/pi%2F1/images?start=3&end=3",
     ]);
   });
