@@ -1,3 +1,10 @@
+# [0.17.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.16.0...v0.17.0) (2026-12-09)
+
+
+### Features
+
+* pageImageUrl() names the link to a page, next to pageImage() for its bytes ([#25](https://github.com/VectifyAI/pageindex-js-sdk/issues/25)) ([976244d](https://github.com/VectifyAI/pageindex-js-sdk/commit/976244d7f6c11c2df0b77f3cd938be35a916c7a5))
+
 # [0.16.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.15.0...v0.16.0) (2026-12-09)
 
 
