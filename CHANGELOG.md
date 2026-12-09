@@ -1,3 +1,71 @@
+# [0.16.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.15.0...v0.16.0) (2026-12-09)
+
+
+* feat!: Extract, Split and Classify send a PDF with the job and keep no document; persistResults, deleteSplit() and deleteClassify(); outline() takes a doc_id ([#22](https://github.com/VectifyAI/pageindex-js-sdk/issues/22)) ([3e86ab6](https://github.com/VectifyAI/pageindex-js-sdk/commit/3e86ab6beda6245453071bcb998d1569086e5d1a)), closes [VectifyAI/pageindex-compute#1038](https://github.com/VectifyAI/pageindex-compute/issues/1038)
+* feat!: Page Outline: the outline as text, tiers, and PageOutlineClient ([#20](https://github.com/VectifyAI/pageindex-js-sdk/issues/20)) ([091f680](https://github.com/VectifyAI/pageindex-js-sdk/commit/091f680acd5f59597bf22ccbf21eb3c3656e56c4)), closes [VectifyAI/pageindex-compute#1036](https://github.com/VectifyAI/pageindex-compute/issues/1036)
+
+
+### Bug Fixes
+
+* a job takes docId or file in its type, folderId is no option of extract(), split() or classify(), and getPageImage() rejects an unsigned URL as SERVICE_UNAVAILABLE ([#24](https://github.com/VectifyAI/pageindex-js-sdk/issues/24)) ([55b72e3](https://github.com/VectifyAI/pageindex-js-sdk/commit/55b72e39dce47a6fdf9b1d9be3fc970b54f1c00d))
+* pageImage() takes a box as tools.zoomPage() does, and a job or upload refuses a document that is neither a doc_id nor a file as INVALID_INPUT ([ba41f9a](https://github.com/VectifyAI/pageindex-js-sdk/commit/ba41f9a3f4198d1c91bf40ec6fb404fca3a4fde9))
+
+
+### Features
+
+* PageIndexApi.getPageImage() gives a page's URL, and pageImage() takes a box, as the Python SDK's get_page_image() and page_image(box=) ([#23](https://github.com/VectifyAI/pageindex-js-sdk/issues/23)) ([b727c20](https://github.com/VectifyAI/pageindex-js-sdk/commit/b727c205d67790bb537e6411a7021ee42196b5f9))
+* the Python SDK's parameter names (docId, collectionId, folderId, pages), deleteFolder, getCollection and getCollectionId, and errors where results were silently wrong ([#19](https://github.com/VectifyAI/pageindex-js-sdk/issues/19)) ([0bc0082](https://github.com/VectifyAI/pageindex-js-sdk/commit/0bc0082425b7ab121e712297e3323f4c31a7a834))
+
+
+### BREAKING CHANGES
+
+* a file given to extract(), split() or classify() is no
+longer kept as a document; submitDocument() no longer takes extract, and
+createSplit() and createClassify() no longer take collectionId or
+folderId.
+
+* fix: the collection and folderId warning shows once a method, collection: null gives none, and a null docId is no docId
+
+extract(), split() and classify() warned that collection and folderId are
+no longer used on every call, so a loop printed it again and again. Each
+method now warns once in a process, as a Python FutureWarning shows once
+for a call site. collection: null, which kept a file in no collection,
+asks for what happens now and gives no warning, as collection=None gives
+none in Python.
+
+The job start of createExtract(), createClassify(), createSplit() and
+createOutline() sent docId: null, which a caller without types may pass,
+as the string "null". null is now no docId or file, and refused with
+INVALID_INPUT before any request when neither is given.
+
+deleteOutlineJob() says that it deletes a PDF sent with the job too, and
+that a job still pending or running is refused with HTTP 409.
+* getOutline() and waitOutline() of PageIndexApi give
+result.outline as lines of text by default; { format: "json" } gives the
+list of headings as before.
+
+* fix: the outline methods take their options as the exported types, with the format chosen at run time
+
+getOutline(), waitOutline() and getOutlineJob() of PageIndexApi, and
+outline(), waitOutline() and getOutline() of PageOutlineClient, each had
+one overload for format "json" and one for "text" or none. Options held
+in the exported type (GetOutlineOptions, WaitOutlineOptions,
+PageOutlineOptions, WaitOutlineJobOptions), whose format is "json" |
+"text", matched neither and did not compile. A third overload takes them
+and resolves with either shape.
+
+* fix: outline() with wait: false gives an outline made before in the format asked for, and outline jobs reject with INTERNAL_ERROR
+
+POST /outline/ takes no format: a job that reuses an outline made before
+comes back completed, its outline as JSON. With wait: false, outline()
+returned it as it came, though typed OutlineJob<string>, so a caller that
+read the outline as text got a list. It is now read again in the format
+asked for, as it is when outline() waits.
+
+An outline job that failed, was not done within timeout, or could not be
+read with an error from outside the API rejected with code undefined. It
+now rejects with INTERNAL_ERROR, as Extract, Classify and Split do.
+
 # [0.15.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.14.2...v0.15.0) (2026-12-08)
 
 
