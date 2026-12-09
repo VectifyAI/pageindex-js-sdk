@@ -1,3 +1,5 @@
+import type { PageBox } from "../tools/zoom-page.js";
+
 /** Your own tags for a document, keyed by name. */
 export type DocumentTags = Record<string, string | number | boolean>;
 
@@ -93,11 +95,12 @@ export interface ListDocumentsResponse {
 
 export interface PageImageOptions {
   /**
-   * `[x0, y0, x1, y1]`: only this part of the page, drawn sharper, as
-   * fractions of the page's width and height from its top left, each from 0
-   * to 1, with x0 < x1 and y0 < y1.
+   * `[x0, y0, x1, y1]`, or `{ x0, y0, x1, y1 }` as `tools.zoomPage()` takes
+   * it: only this part of the page, drawn sharper, as fractions of the page's
+   * width and height from its top left, each from 0 to 1, with x0 < x1 and
+   * y0 < y1.
    */
-  box?: [x0: number, y0: number, x1: number, y1: number];
+  box?: [x0: number, y0: number, x1: number, y1: number] | PageBox;
   signal?: AbortSignal;
 }
 

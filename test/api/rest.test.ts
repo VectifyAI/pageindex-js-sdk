@@ -609,6 +609,13 @@ describe("pageImage", () => {
     });
     expect(sent[0]?.headers).toEqual({ api_key: "k" });
 
+    // The box as tools.zoomPage() takes it asks for the same region
+    await api().pageImage("pi-1", 12, {
+      box: { x0: 0.1, y0: 0.4, x1: 0.9, y1: 0.7 },
+    });
+    expect(sent).toHaveLength(2);
+    expect(sent[1]?.url).toBe(sent[0]?.url);
+
     serve(() => [422, { detail: "box must be four numbers from 0 to 1." }]);
     const error = await api()
       .pageImage("pi-1", 12, { box: [0.9, 0.4, 0.1, 0.7] })

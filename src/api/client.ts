@@ -481,8 +481,9 @@ export class PageIndexApi {
    * `getPageImage()` gives a link to it. With `box`, only that part of the
    * page, drawn sharper, to read small print. A page past the document's
    * end, or a box the cloud cannot read, is refused with HTTP 422; a page
-   * with no image rendered with `NOT_FOUND` (404). An `AbortSignal` may be
-   * passed in place of the options, as before.
+   * whose URL the server could not sign with `SERVICE_UNAVAILABLE`, as
+   * `getPageImage()` does. An `AbortSignal` may be passed in place of the
+   * options, as before.
    */
   async pageImage(
     docId: string,
@@ -491,14 +492,18 @@ export class PageIndexApi {
   ): Promise<Uint8Array> {
     const { box, signal } =
       options instanceof AbortSignal ? { signal: options } : (options ?? {});
+    const corners =
+      box === undefined || Array.isArray(box)
+        ? box
+        : [box.x0, box.y0, box.x1, box.y1];
     const response =
-      box === undefined
+      corners === undefined
         ? // a presigned URL: the API key stays off it
           await fetchWithRetry(await this.getPageImage(docId, page, signal), {
             signal,
           })
         : await fetchWithRetry(
-            `${this.baseUrl}/doc/s3/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: box.join(",") })}`,
+            `${this.baseUrl}/doc/s3/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: corners.join(",") })}`,
             { headers: { api_key: this.apiKey }, signal },
           );
     if (!response.ok) await this.handleResponse(response);

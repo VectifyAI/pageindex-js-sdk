@@ -45,6 +45,13 @@ export async function readFileInput(
       fileName: fileName ?? DEFAULT_FILE_NAME,
     };
   }
+  // A caller without types may pass anything: refuse it before reading it
+  if (typeof (file as { path?: unknown } | null)?.path !== "string") {
+    throw new PageIndexError(
+      `A file is bytes, a Blob or { path }, and a document is its doc_id; not ${file === null ? "null" : typeof file}.`,
+      "INVALID_INPUT",
+    );
+  }
   const { readFile } = await import("node:fs/promises");
   const { basename } = await import("node:path");
   const bytes = await readFile(file.path);

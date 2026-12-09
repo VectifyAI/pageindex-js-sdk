@@ -151,6 +151,20 @@ describe("PageExtractClient.extract", () => {
     expect(sent).toEqual([]);
   });
 
+  it("refuses a document that is neither a doc_id nor a file, and sends nothing", async () => {
+    const sent = serve(() => ({}));
+    for (const document of [undefined, null, 42, {}, { path: 7 }]) {
+      const error = await client()
+        // biome-ignore lint/suspicious/noExplicitAny: invalid on purpose
+        .extract(document as any, object)
+        .catch((e) => e);
+      expect(error, JSON.stringify(document)).toBeInstanceOf(PageIndexError);
+      expect(error.code).toBe("INVALID_INPUT");
+      expect(error.message).toMatch("bytes, a Blob or { path }");
+    }
+    expect(sent).toEqual([]);
+  });
+
   it("waits for a document still processing", async () => {
     const notReady = [409, { detail: "The document's pages are not ready." }];
     const done = { id: "ext_1", status: "completed", extract_result: {} };
