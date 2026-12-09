@@ -334,7 +334,8 @@ describe("PageExtractClient pages, folders and job reads", () => {
       ]) {
         await client().extract(pdf, object, { ...placed, wait: false });
       }
-      expect(warn).toHaveBeenCalledTimes(4);
+      // collection: null is no placement; the others warn once in a process.
+      expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toMatch(
         "extract(): collection and folderId are no longer used",
       );

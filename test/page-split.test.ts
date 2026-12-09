@@ -202,6 +202,8 @@ describe("PageIndexApi.createSplit", () => {
     for (const options of [
       { configuration },
       { configuration, docId: "pi-1", file: new Blob([pdf]) },
+      // A caller without types may pass null: it is no docId, not "null".
+      { configuration, docId: null as unknown as string },
     ]) {
       const error = await api.createSplit(options).catch((e) => e);
       expect(error.code).toBe("INVALID_INPUT");

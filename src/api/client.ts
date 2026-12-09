@@ -805,7 +805,10 @@ export class PageIndexApi {
     );
   }
 
-  /** Deletes an outline job that has ended, and its outline. */
+  /**
+   * Deletes an outline job that has ended, its outline and a PDF sent with it.
+   * One still pending or running is refused with HTTP 409.
+   */
   async deleteOutlineJob(jobId: string): Promise<DeleteOutlineResponse> {
     return this.request<DeleteOutlineResponse>(
       `/outline/${encodeURIComponent(jobId)}/`,
@@ -1029,7 +1032,8 @@ function jobForm(
   options: JobSource & { persistResults?: boolean },
   fields: Record<string, string | undefined>,
 ): FormData {
-  if ((options.docId === undefined) === (options.file === undefined)) {
+  // null, which a caller without types may pass, is no docId or file either
+  if ((options.docId == null) === (options.file == null)) {
     throw new PageIndexError(
       `${method} takes docId or file, not both or neither.`,
       "INVALID_INPUT",
@@ -1042,10 +1046,10 @@ function jobForm(
   if (options.persistResults === true) {
     formData.append("persist_results", "true");
   }
-  if (options.docId !== undefined) {
+  if (options.docId != null) {
     formData.append("doc_id", options.docId);
   }
-  if (options.file !== undefined) {
+  if (options.file != null) {
     formData.append("file", options.file, options.fileName ?? "document.pdf");
   }
   return formData;
