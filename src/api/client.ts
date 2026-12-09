@@ -454,7 +454,7 @@ export class PageIndexApi {
    * but cannot sign its URL, the call rejects with `SERVICE_UNAVAILABLE`:
    * call it again.
    */
-  async getPageImage(
+  async pageImageUrl(
     docId: string,
     page: number,
     signal?: AbortSignal,
@@ -469,20 +469,29 @@ export class PageIndexApi {
     // The server gives a page no URL when signing it failed, which is transient.
     if (!url) {
       throw new PageIndexError(
-        `No URL was given for page ${page} of document ${docId}. Call getPageImage() again.`,
+        `No URL was given for page ${page} of document ${docId}. Call pageImageUrl() again.`,
         "SERVICE_UNAVAILABLE",
       );
     }
     return url;
   }
 
+  /** @deprecated Use `pageImageUrl()`. */
+  async getPageImage(
+    docId: string,
+    page: number,
+    signal?: AbortSignal,
+  ): Promise<string> {
+    return this.pageImageUrl(docId, page, signal);
+  }
+
   /**
    * One page, 1-based, as JPEG bytes: the image itself, where
-   * `getPageImage()` gives a link to it. With `box`, only that part of the
+   * `pageImageUrl()` gives a link to it. With `box`, only that part of the
    * page, drawn sharper, to read small print. A page past the document's
    * end, or a box the cloud cannot read, is refused with HTTP 422; a page
    * whose URL the server could not sign with `SERVICE_UNAVAILABLE`, as
-   * `getPageImage()` does. An `AbortSignal` may be passed in place of the
+   * `pageImageUrl()` does. An `AbortSignal` may be passed in place of the
    * options, as before.
    */
   async pageImage(
@@ -499,7 +508,7 @@ export class PageIndexApi {
     const response =
       corners === undefined
         ? // a presigned URL: the API key stays off it
-          await fetchWithRetry(await this.getPageImage(docId, page, signal), {
+          await fetchWithRetry(await this.pageImageUrl(docId, page, signal), {
             signal,
           })
         : await fetchWithRetry(
