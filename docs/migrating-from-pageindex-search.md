@@ -49,8 +49,8 @@ In the new column, `client` is a `PageSearchClient`, and `client.documents` is i
 | `client.documents.list(options)` | `client.documents.api.listDocuments({ limit, offset })` | Pages by `offset`. A list is not an async iterator. For one collection, pass `collectionId`. |
 | `client.documents.delete(id)` | `client.documents.api.deleteDocument(id)` | |
 | `client.documents.pages(id, pages)` | `client.documents.tools.getPageContent(...)` | An MCP tool. It addresses a document by its path, or by its collection and name. |
-| `client.documents.pageImage(id, page)` | `client.documents.tools.viewPages(...)`, `zoomPage(...)` | MCP tools. They return pictures of pages. |
-| `client.documents.outline(id)` | `client.documents.api.getOutline(id)` | Its `result` holds the page count and the headings, each with its page. |
+| `client.documents.pageImage(id, page)` | `client.documents.api.getPageImage(id, page)`, `api.pageImage(id, page, { box })` | `getPageImage()` gives a short-lived URL to the page as a JPEG. `pageImage()` gives the JPEG bytes, and with `box`, only that part of the page. For an agent, the MCP tools `tools.viewPages()` and `tools.zoomPage()` give pictures of pages. |
+| `client.documents.outline(id)` | `client.documents.api.getOutline(id)` | Its `result` holds the page count and the headings, each with its page. By default, `result.outline` is the headings as lines of text. To get them as a list, pass `{ format: "json" }`. |
 | `client.documents.makeOutline(id)` | `client.documents.api.buildOutline(id)` | |
 | `client.collections.create(name)` | `client.documents.api.createCollection({ name })` | |
 | `client.collections.list()` | `client.documents.api.listCollections()` | Returns all collections at once. |
