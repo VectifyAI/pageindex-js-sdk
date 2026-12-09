@@ -369,7 +369,8 @@ try {
 | 429 | `RATE_LIMITED` | Too many requests, after the SDK's retries |
 | 404 | `NOT_FOUND` | The document, collection or job does not exist |
 | 409 | `INTERNAL_ERROR` | The document is still processing, or the job has already ended. Read `statusCode`, not `code` |
-| (none) | `INTERNAL_ERROR` | A job failed, or was not done within `timeout` |
+| (none) | `INTERNAL_ERROR` | A job failed, or was not done within `timeout`. `details.job` is the job as last read: its `status` is `pending` or `running` if the time ran out, and the job goes on in the cloud. A failed read of the job rejects with the read's own `code` and `statusCode` |
+| (none) | `SERVICE_UNAVAILABLE` | `getPageImage()` got no URL for the page, which can succeed when tried again |
 | (none) | `INVALID_INPUT` | The SDK refused the arguments before it sent a request |
 
 An MCP tool (`client.tools`) that fails for want of credits or for too many requests rejects with `USAGE_LIMIT_REACHED` and `statusCode` 402, or `RATE_LIMITED` and 429, as a REST call does. `details.open_url` links to the billing page.

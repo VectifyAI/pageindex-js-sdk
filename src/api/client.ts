@@ -450,8 +450,9 @@ export class PageIndexApi {
   /**
    * A short-lived URL to one page, 1-based, rendered as a JPEG: fetch it, or
    * pass it to a vision model that takes image URLs. A page past the
-   * document's end is refused with HTTP 422, and one with no image rendered
-   * with `NOT_FOUND` (404).
+   * document's end is refused with HTTP 422. If the server renders the page
+   * but cannot sign its URL, the call rejects with `SERVICE_UNAVAILABLE`:
+   * call it again.
    */
   async getPageImage(
     docId: string,
@@ -465,12 +466,11 @@ export class PageIndexApi {
       { signal },
     );
     const url = images.find((image) => image.page === page)?.url;
+    // The server gives a page no URL when signing it failed, which is transient.
     if (!url) {
       throw new PageIndexError(
-        `Document ${docId} has no image for page ${page}.`,
-        "NOT_FOUND",
-        undefined,
-        404,
+        `No URL was given for page ${page} of document ${docId}. Call getPageImage() again.`,
+        "SERVICE_UNAVAILABLE",
       );
     }
     return url;

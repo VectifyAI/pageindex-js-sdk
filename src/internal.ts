@@ -163,25 +163,25 @@ export function warnStoredAs(
   warn(`Document "${sent}" was stored as "${stored}".`);
 }
 
-/** The methods that have warned about `collection` and `folderId`. */
+/** The methods that have warned about `collection`. */
 const warnedKeepsNoFile = new Set<string>();
 
 /**
- * Warns that `collection` and `folderId`, when passed, are no longer used:
- * they placed the document a file sent with a job was kept as, and a file
- * sent is no longer kept. `collection: null`, which kept it in no collection,
+ * Warns that `collection`, when passed, is no longer used: it placed the
+ * document a file sent with a job was kept as, and a file sent is no longer
+ * kept. `collection: null`, which kept it in no collection,
  * asks for what happens now, and is not warned about. Each method warns once
  * in a process, as a Python `FutureWarning` shows once for a call site.
  */
 export function warnJobKeepsNoFile(
   method: string,
-  options: { collection?: string | null; folderId?: string },
+  options: { collection?: string | null },
 ): void {
-  if (options.collection == null && options.folderId === undefined) return;
+  if (options.collection == null) return;
   if (warnedKeepsNoFile.has(method)) return;
   warnedKeepsNoFile.add(method);
   warn(
-    `${method}(): collection and folderId are no longer used: a file sent with a job is read for it alone and not kept as a document. To keep one, upload it with PageSearchClient.upload() and pass its doc_id; upload() takes a collection by ID, which documents.api.getCollectionId(name) looks up. collection and folderId will be removed in a future release.`,
+    `${method}(): collection is no longer used: a file sent with a job is read for it alone and not kept as a document. To keep one, upload it with PageSearchClient.upload() and pass its doc_id; upload() takes a collection by ID, which documents.api.getCollectionId(name) looks up. collection will be removed in a future release.`,
   );
 }
 

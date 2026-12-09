@@ -46,8 +46,10 @@ export interface PageClassifyOptions {
   /**
    * Resolve with the job once it is completed (default), up to `timeout`.
    * Rejects if it failed, could not read some of its pages, or is not done in
-   * time (it goes on running); read such a job with `getClassify()`. `false`
-   * resolves with the job pending once it starts.
+   * time (it goes on running); read such a job with `getClassify()`. Each
+   * rejects with `INTERNAL_ERROR`, and `details.job` is the job as last read:
+   * its `status`, and its `failed_pages`, tell why. `false` resolves with the
+   * job pending once it starts.
    */
   wait?: boolean;
   /**
@@ -69,8 +71,6 @@ export interface PageClassifyOptions {
    * `PageSearchClient.upload()` and pass its `doc_id`.
    */
   collection?: string | null;
-  /** @deprecated No longer used, with a warning, as `collection`. */
-  folderId?: string;
   signal?: AbortSignal;
 }
 

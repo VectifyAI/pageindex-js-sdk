@@ -262,19 +262,18 @@ describe("PageClassifyClient types, folders and job reads", () => {
     ]);
   });
 
-  it("warns that collection and folderId are no longer used, and sends neither", async () => {
+  it("warns that collection is no longer used, and does not send it", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
       const sent = replies(pending, pending);
       await client().classify(pdf, ["invoice"], {
-        folderId: "f-1",
         collection: "Scans",
         wait: false,
       });
       await client().classify(pdf, ["invoice"], { wait: false });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toMatch(
-        "classify(): collection and folderId are no longer used",
+        "classify(): collection is no longer used",
       );
       expect(sent.map((r) => [r.method, r.path])).toEqual([
         ["POST", "/classify/"],
