@@ -103,27 +103,38 @@ describe("PageOutlineClient", () => {
       result: { pages: 1, outline: [{ title: "Hello", page: 1 }] },
     };
     const text = { ...made, result: { pages: 1, outline: "p.1 Hello" } };
-    const sent = replies([202, made], text, [202, made]);
+    const sent = replies([202, made], text, [202, made], [202, made], text);
 
     await expect(client().outline(pdf)).resolves.toEqual(text);
     await expect(client().outline(pdf, { format: "json" })).resolves.toEqual(
       made,
     );
+    await expect(client().outline(pdf, { wait: false })).resolves.toEqual(text);
     expect(sent.map((r) => [r.method, r.path])).toEqual([
       ["POST", "/outline/"],
       ["GET", "/outline/otl_2/?format=text"],
       ["POST", "/outline/"],
+      ["POST", "/outline/"],
+      ["GET", "/outline/otl_2/?format=text"],
     ]);
   });
 
-  it("rejects when the job failed, with its error", async () => {
-    replies(
-      [202, { id: "otl_1", status: "pending" }],
-      { id: "otl_1", status: "failed", error_message: "No text layer." },
+  it("rejects when the job failed, with its error, or ran out of time", async () => {
+    replies([202, { id: "otl_1", status: "pending" }], {
+      id: "otl_1",
+      status: "failed",
+      error_message: "No text layer.",
+    });
+    await expect(client().outline(pdf, { tier: "lite" })).rejects.toMatchObject(
+      {
+        code: "INTERNAL_ERROR",
+        message: "Outline job otl_1 failed: No text layer.",
+      },
     );
-    await expect(client().outline(pdf, { tier: "lite" })).rejects.toThrow(
-      "Outline job otl_1 failed: No text layer.",
-    );
+    serve(() => ({ id: "otl_1", status: "running" }));
+    await expect(
+      client().waitOutline("otl_1", { timeout: -1 }),
+    ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
   });
 
   it("goes on after a failed poll, and rejects after three", async () => {
@@ -146,6 +157,16 @@ describe("PageOutlineClient", () => {
     await expect(client().outline(pdf)).rejects.toThrow(
       "Could not read outline job otl_1",
     );
+
+    // Reads that fail outside the API, such as a lost connection.
+    const offline = client();
+    vi.spyOn(offline.documents.api, "getOutlineJob")
+      .mockResolvedValueOnce({ id: "otl_1", status: "running" } as never)
+      .mockRejectedValue(new TypeError("fetch failed"));
+    await expect(offline.waitOutline("otl_1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      message: expect.stringContaining("fetch failed"),
+    });
   });
 
   it("rejects a string, which is no file", async () => {

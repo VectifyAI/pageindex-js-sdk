@@ -31,13 +31,15 @@ export interface PageOutlineOptions {
    * `"text"` (the default) gives the headings as lines of text, about half
    * the tokens of the list, as `getOutline()` of `PageIndexApi` gives them;
    * `"json"` as a list. With `wait: false`, pass it to
-   * `waitOutline()` or `getOutline()`.
+   * `waitOutline()` or `getOutline()` too: a job that comes back completed
+   * at once, with an outline made before, is in this format already.
    */
   format?: "json" | "text";
   /**
    * Resolve with the job once it is completed (default), up to `timeout`.
    * Rejects if it failed or is not done in time (it goes on running); read
-   * such a job with `getOutline()`. `false` resolves with the job pending.
+   * such a job with `getOutline()`. `false` resolves with the job pending,
+   * or completed with an outline made before.
    */
   wait?: boolean;
   /** Milliseconds to wait. Default: 3,600,000 (1 hour). */
@@ -130,12 +132,13 @@ export class PageOutlineClient {
       persistResults: options.persistResults,
       signal: options.signal,
     });
-    if (options.wait === false) return job;
-    // An outline made before comes back with the job, as JSON
+    // An outline made before comes back with the job, completed and as JSON,
+    // with wait: false too
     const current =
       job.status === "completed" && options.format !== "json"
         ? await this.read(job.id, options.format, options.signal)
         : job;
+    if (options.wait === false) return current;
     return this.done(
       current,
       options.format,
@@ -226,7 +229,7 @@ export class PageOutlineClient {
       if (Date.now() > deadline) {
         throw new PageIndexError(
           `Outline job ${current.id} is still ${current.status} after ${Math.round(timeout / 1000)}s. It goes on running in the cloud: read it with getOutline(jobId).`,
-          undefined,
+          "INTERNAL_ERROR",
           { job: current },
         );
       }
@@ -244,7 +247,7 @@ export class PageOutlineClient {
         }
         throw new PageIndexError(
           `Could not read outline job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getOutline(jobId).`,
-          error instanceof PageIndexError ? error.code : undefined,
+          error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
           { job: current },
           status,
         );
@@ -253,7 +256,7 @@ export class PageOutlineClient {
     if (current.status !== "completed") {
       throw new PageIndexError(
         `Outline job ${current.id} ${current.status}${current.error_message ? `: ${current.error_message}` : "."}`,
-        undefined,
+        "INTERNAL_ERROR",
         { job: current },
       );
     }
