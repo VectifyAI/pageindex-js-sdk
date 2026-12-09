@@ -433,11 +433,16 @@ export class PageIndexApi {
     );
   }
 
-  /** A collection's ID by its name, in any case; `NOT_FOUND` (404) if none has it. */
+  /**
+   * A collection's ID by its name, in any case and with outer spaces ignored
+   * on both sides; `NOT_FOUND` (404) if none has it.
+   */
   async getCollectionId(name: string): Promise<string> {
     const { collections } = await this.listCollections();
     const wanted = name.trim().toLowerCase();
-    const found = collections.find((c) => c.name.toLowerCase() === wanted);
+    const found = collections.find(
+      (c) => c.name.trim().toLowerCase() === wanted,
+    );
     if (found) return found.id;
     throw new PageIndexError(
       `No collection named '${name}' found.`,

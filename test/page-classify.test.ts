@@ -386,7 +386,7 @@ describe("PageClassifyClient types, folders and job reads", () => {
     expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
   });
 
-  it("gives a job that failed, left pages out or ran out of time an error code", async () => {
+  it("gives a job that failed, left pages out, ran out of time or could not be read an error code", async () => {
     for (const job of [
       { status: "failed" },
       { status: "completed", failed_pages: [2] },
@@ -400,5 +400,14 @@ describe("PageClassifyClient types, folders and job reads", () => {
     await expect(
       client().waitClassify("cls_1", { timeout: -1 }),
     ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    // Reads that fail outside the API, such as a lost connection.
+    const offline = client();
+    vi.spyOn(offline.documents.api, "getClassify")
+      .mockResolvedValueOnce({ id: "cls_1", status: "running" } as never)
+      .mockRejectedValue(new TypeError("fetch failed"));
+    await expect(offline.waitClassify("cls_1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      message: expect.stringContaining("fetch failed"),
+    });
   });
 });

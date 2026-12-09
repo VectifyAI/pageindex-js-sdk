@@ -484,19 +484,21 @@ describe("folders and collections", () => {
     expect(sent).toHaveLength(1);
   });
 
-  it("finds a collection by its ID, and its ID by its name in any case", async () => {
+  it("finds a collection by its ID, and its ID by its name in any case, outer spaces ignored", async () => {
     const collections = [
       { id: "c-1", name: "Annual Reports", description: null },
       { id: "c-2", name: "Invoices", description: null },
+      { id: "c-3", name: " Receipts ", description: null },
     ];
-    serve(() => ({ collections, total: 2 }));
+    serve(() => ({ collections, total: 3 }));
     expect(await api().getCollectionId(" annual reports ")).toBe("c-1");
+    expect(await api().getCollectionId("receipts")).toBe("c-3");
     expect(await api().getCollection("c-2")).toEqual(collections[1]);
-    await expect(api().getCollectionId("Receipts")).rejects.toMatchObject({
+    await expect(api().getCollectionId("Payslips")).rejects.toMatchObject({
       code: "NOT_FOUND",
       statusCode: 404,
     });
-    await expect(api().getCollection("c-3")).rejects.toMatchObject({
+    await expect(api().getCollection("c-4")).rejects.toMatchObject({
       code: "NOT_FOUND",
       statusCode: 404,
     });

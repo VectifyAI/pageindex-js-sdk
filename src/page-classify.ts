@@ -306,7 +306,7 @@ export class PageClassifyClient {
         if (++pollFailures < 3 && !refusedRead(error)) continue;
         throw new PageIndexError(
           `Could not read classify job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getClassify(jobId).`,
-          error instanceof PageIndexError ? error.code : undefined,
+          error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
           { job: current },
           error instanceof PageIndexError ? error.statusCode : undefined,
         );

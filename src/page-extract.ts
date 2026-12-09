@@ -313,7 +313,7 @@ export class PageExtractClient {
       if (signal?.aborted) throw error;
       throw new PageIndexError(
         `The upload started extract job ${jobId}, which could not be read: ${(error as Error).message}. It may be running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-        error instanceof PageIndexError ? error.code : undefined,
+        error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
         { jobId },
         error instanceof PageIndexError ? error.statusCode : undefined,
       );
@@ -346,7 +346,7 @@ export class PageExtractClient {
         if (++pollFailures < 3 && !refusedRead(error)) continue;
         throw new PageIndexError(
           `Could not read extract job ${current.id}: ${(error as Error).message}. It may still be running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-          error instanceof PageIndexError ? error.code : undefined,
+          error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
           { job: current },
           error instanceof PageIndexError ? error.statusCode : undefined,
         );

@@ -605,7 +605,7 @@ describe("PageExtractClient pages, folders and job reads", () => {
     expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
   });
 
-  it("gives a job that failed or ran out of time an error code", async () => {
+  it("gives a job that failed, ran out of time or could not be read an error code", async () => {
     serve(({ method }) =>
       method === "POST" ? pending : { id: "ext_1", status: "failed" },
     );
@@ -616,5 +616,14 @@ describe("PageExtractClient pages, folders and job reads", () => {
     await expect(
       client().waitExtract("ext_1", { timeout: -1 }),
     ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    // Reads that fail outside the API, such as a lost connection.
+    const offline = client();
+    vi.spyOn(offline.documents.api, "getExtract")
+      .mockResolvedValueOnce({ id: "ext_1", status: "running" } as never)
+      .mockRejectedValue(new TypeError("fetch failed"));
+    await expect(offline.waitExtract("ext_1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      message: expect.stringContaining("fetch failed"),
+    });
   });
 });

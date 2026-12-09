@@ -327,7 +327,7 @@ describe("PageSplitClient folders and job reads", () => {
     expect(sent.filter((r) => r.method === "GET")).toHaveLength(1);
   });
 
-  it("gives a job that failed or ran out of time an error code", async () => {
+  it("gives a job that failed, ran out of time or could not be read an error code", async () => {
     replies(pending, { ...pending, status: "failed" });
     await expect(client().split("pi-1")).rejects.toMatchObject({
       code: "INTERNAL_ERROR",
@@ -336,5 +336,14 @@ describe("PageSplitClient folders and job reads", () => {
     await expect(
       client().waitSplit("spl_1", { timeout: -1 }),
     ).rejects.toMatchObject({ code: "INTERNAL_ERROR" });
+    // Reads that fail outside the API, such as a lost connection.
+    const offline = client();
+    vi.spyOn(offline.documents.api, "getSplit")
+      .mockResolvedValueOnce({ id: "spl_1", status: "running" } as never)
+      .mockRejectedValue(new TypeError("fetch failed"));
+    await expect(offline.waitSplit("spl_1")).rejects.toMatchObject({
+      code: "INTERNAL_ERROR",
+      message: expect.stringContaining("fetch failed"),
+    });
   });
 });
