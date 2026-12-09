@@ -49,26 +49,18 @@ function replies(...answers: unknown[]) {
 }
 
 describe("PageExtractClient.extract", () => {
-  it("uploads a file with its job and waits for the result", async () => {
+  it("sends a file with its job and waits for the result", async () => {
     const done = {
       id: "ext_1",
       status: "completed",
+      doc_id: null,
       extract_result: { total: 5 },
     };
-    const later = [
-      { id: "ext_1", status: "pending" },
-      { id: "ext_1", status: "running" },
+    const sent = replies(
+      [202, { id: "ext_1", status: "pending", doc_id: null }],
+      { id: "ext_1", status: "running", doc_id: null },
       done,
-    ];
-    const sent = serve(({ path }) => {
-      if (path === "/collections/") {
-        return { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 };
-      }
-      if (path === "/doc/") {
-        return { doc_id: "pi-1", name: "sample.pdf", extract_job_id: "ext_1" };
-      }
-      return later.shift();
-    });
+    );
     const schema = {
       type: "object",
       properties: { total: { type: "number" } },
@@ -82,18 +74,16 @@ describe("PageExtractClient.extract", () => {
 
     expect(job).toEqual(done);
     expect(job.extract_result?.total).toBe(5);
-    // One upload starts the job: no wait for the document, no POST /extract/.
+    // No upload and no collection: the file goes with the job.
     expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/doc/"],
-      ["GET", "/extract/ext_1/"],
+      ["POST", "/extract/"],
       ["GET", "/extract/ext_1/"],
       ["GET", "/extract/ext_1/"],
     ]);
-    expect(sent[1]?.file).toEqual({ name: "sample.pdf", size: 4 });
-    const { extract, ...form } = sent[1]?.form ?? {};
-    expect(form).toEqual({ algorithm: "none", collection_id: "c-9" });
-    expect(JSON.parse(extract ?? "")).toEqual({
+    expect(sent[0]?.file).toEqual({ name: "sample.pdf", size: 4 });
+    const { configuration, ...form } = sent[0]?.form ?? {};
+    expect(form).toEqual({});
+    expect(JSON.parse(configuration ?? "")).toEqual({
       data_schema: schema,
       tier: "standard",
       target_pages: "3-9",
@@ -102,230 +92,29 @@ describe("PageExtractClient.extract", () => {
     });
   });
 
-  it("resolves with the job an upload started, without waiting", async () => {
-    const sent = replies(
-      { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 },
-      { doc_id: "pi-1", extract_job_id: "ext_1" },
-      { id: "ext_1", status: "pending", doc_id: "pi-1" },
-    );
-    expect(await client().extract(pdf, object, { wait: false })).toEqual({
-      id: "ext_1",
-      status: "pending",
-      doc_id: "pi-1",
+  it("keeps the job until it is deleted with persistResults", async () => {
+    const sent = serve(() => [202, { id: "ext_1", status: "pending" }]);
+    await client().extract(pdf, object, { persistResults: true, wait: false });
+    await client().extract("pi-1", object, {
+      persistResults: true,
+      wait: false,
     });
-    expect(sent).toHaveLength(3);
-
-    // The job started, but reading it failed: the error names it.
-    serve(({ path }) => {
-      if (path === "/collections/") {
-        return { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 };
-      }
-      if (path === "/doc/") return { doc_id: "pi-1", extract_job_id: "ext_1" };
-      return [502, { detail: "Bad gateway" }];
-    });
-    const error = await client()
-      .extract(pdf, object)
-      .catch((e) => e);
-    expect(error.message).toMatch("started extract job ext_1");
-    expect(error.statusCode).toBe(502);
-    expect(error.details).toEqual({ jobId: "ext_1" });
-  });
-
-  it("starts the job itself when the upload started none", async () => {
-    const done = { id: "ext_1", status: "completed", extract_result: {} };
-    const collections = {
-      collections: [{ id: "c-9", name: "Page Extract" }],
-      total: 1,
-    };
-
-    // A server older than extraction on upload.
-    let sent = replies(
-      collections,
-      { doc_id: "pi-1", name: "sample.pdf" },
-      { id: "pi-1", status: "completed" },
-      [202, done],
-    );
-    expect(await client().extract(pdf, object)).toEqual(done);
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/doc/"],
-      ["GET", "/doc/pi-1/metadata"],
-      ["POST", "/extract/"],
-    ]);
-    expect(sent[3]?.form?.doc_id).toBe("pi-1");
-
-    // The same file, stored already, its pages still being read.
-    const stillRead = {
-      message:
-        "This file was uploaded already, and its pages are still being read.",
-      doc_id: "pi-7",
-    };
-    sent = replies(
-      collections,
-      [409, { detail: stillRead }],
-      { id: "pi-7", status: "processing" },
-      { id: "pi-7", status: "completed" },
-      [202, done],
-    );
-    expect(await client().extract(pdf, object)).toEqual(done);
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/doc/"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["POST", "/extract/"],
-    ]);
-    expect(sent[4]?.form?.doc_id).toBe("pi-7");
-
-    // A 409 that names no document stands.
-    replies(collections, [409, { detail: "Conflict." }]);
-    const error = await client()
-      .extract(pdf, object)
-      .catch((e) => e);
-    expect(error.statusCode).toBe(409);
-    expect(error.message).toBe("Conflict.");
-  });
-
-  it.each([
-    // Its job did not complete, and failed it.
-    [
-      "fails",
-      [
-        { id: "pi-7", status: "failed" },
-        { id: "pi-7", status: "failed" },
-      ],
-    ],
-    ["is deleted", [[404, { detail: "Document not found." }]]],
-  ])("uploads again when the document it waited for %s", async (_, reads) => {
-    // Stored by another job, still processing.
-    const sent = replies(
-      { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 },
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      ...reads,
-      { doc_id: "pi-8", extract_job_id: "ext_1" },
-      { id: "ext_1", status: "pending", doc_id: "pi-8" },
-    );
-    expect(await client().extract(pdf, object, { wait: false })).toEqual({
-      id: "ext_1",
-      status: "pending",
-      doc_id: "pi-8",
-    });
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/doc/"],
-      ...reads.map(() => ["GET", "/doc/pi-7/metadata"]),
-      ["POST", "/doc/"],
-      ["GET", "/extract/ext_1/"],
+    await client().extract(pdf, object, { persistResults: false, wait: false });
+    expect(sent.map((r) => r.form?.persist_results)).toEqual([
+      "true",
+      "true",
+      undefined,
     ]);
   });
 
-  it("keeps the wait's error when the stored document's status cannot be read", async () => {
-    replies(
-      { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 },
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      [403, { detail: "Waiting was refused." }],
-      [403, { detail: "Reading was refused." }],
-    );
+  it("rejects a file the server refuses, and does not wait", async () => {
+    const sent = replies([400, { detail: "The PDF is encrypted." }]);
     const error = await client()
       .extract(pdf, object)
       .catch((e) => e);
-    expect(error).toBeInstanceOf(PageIndexError);
-    expect(error.message).toContain("Waiting was refused.");
-  });
-
-  it("rejects when the document it waited for fails again", async () => {
-    const stored = [
-      409,
-      { detail: { message: "Still processing.", doc_id: "pi-7" } },
-    ];
-    const failed = { id: "pi-7", status: "failed" };
-    const sent = replies(
-      { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 },
-      stored,
-      failed,
-      failed,
-      stored,
-      failed,
-    );
-    const error = await client()
-      .extract(pdf, object)
-      .catch((e) => e);
-    expect(error.message).toMatch("failed");
-    expect(sent.filter((r) => r.path === "/doc/")).toHaveLength(2);
-  });
-
-  it("stores a file in the collection named", async () => {
-    const stored = [{ id: "c-1", name: "Invoices" }];
-    const sent = serve(({ path, json }) => {
-      if (path === "/collections/") {
-        return { collections: stored, total: stored.length };
-      }
-      if (path === "/collection/") {
-        // The same name to the cloud's collation.
-        if (json?.name === "Invöices") {
-          return [
-            409,
-            { detail: "A collection with this name already exists." },
-          ];
-        }
-        stored.push({ id: "c-new", name: String(json?.name) });
-        return { collection: stored.at(-1) };
-      }
-      if (path === "/doc/") return { doc_id: "pi-1", name: "sample.pdf" };
-      if (path === "/doc/pi-1/metadata")
-        return { id: "pi-1", status: "completed" };
-      return [202, { id: "ext_1", status: "pending" }];
-    });
-    const extractor = client();
-    const storedIn = async (collection?: string | null) => {
-      sent.length = 0;
-      await extractor.extract(pdf, object, { wait: false, collection });
-      return sent
-        .filter((r) => r.path === "/doc/")
-        .map((r) => r.form?.collection_id ?? null);
-    };
-
-    // The default collection is made on first use, and found after.
-    expect(await storedIn()).toEqual(["c-new"]);
-    expect(sent.filter((r) => r.path === "/collection/")).toHaveLength(1);
-    expect(await storedIn()).toEqual(["c-new"]);
-    expect(sent.some((r) => r.path.startsWith("/collection"))).toBe(false);
-    // A name or an ID of one of yours; null is no collection.
-    expect(await storedIn("Invoices")).toEqual(["c-1"]);
-    expect(await storedIn("c-1")).toEqual(["c-1"]);
-    expect(await storedIn(null)).toEqual([null]);
-    // Names match in any case, as the cloud keeps them unique.
-    expect(await storedIn(" invoices ")).toEqual(["c-1"]);
-    // One the cloud says exists but none matches: reject, never upload outside.
-    const error = await storedIn("Invöices").catch((e) => e);
-    expect(error.message).toMatch("exact name");
-    expect(error.statusCode).toBe(409);
-    expect(sent.some((r) => r.path === "/doc/")).toBe(false);
-  });
-
-  it("finds its collection again when the one it knew is gone", async () => {
-    const stored = [{ id: "c-old", name: "Page Extract" }];
-    const sent = serve(({ path, form }) => {
-      if (path === "/collections/") return { collections: stored, total: 1 };
-      if (path === "/doc/") {
-        if (form?.collection_id !== stored[0]?.id) {
-          return [404, { detail: "Collection not found." }];
-        }
-        return { doc_id: "pi-1", name: "sample.pdf" };
-      }
-      if (path === "/doc/pi-1/metadata")
-        return { id: "pi-1", status: "completed" };
-      return [202, { id: "ext_1", status: "pending" }];
-    });
-    const extractor = client();
-
-    await extractor.extract(pdf, object, { wait: false });
-    stored[0] = { id: "c-new", name: "Page Extract" };
-    await extractor.extract(pdf, object, { wait: false });
-
-    expect(
-      sent.filter((r) => r.path === "/doc/").map((r) => r.form?.collection_id),
-    ).toEqual(["c-old", "c-old", "c-new"]);
+    expect(error.statusCode).toBe(400);
+    expect(error.message).toBe("The PDF is encrypted.");
+    expect(sent).toHaveLength(1);
   });
 
   it("extracts from an uploaded document", async () => {
@@ -531,43 +320,30 @@ describe("PageExtractClient pages, folders and job reads", () => {
     expect(sent).toEqual([]);
   });
 
-  it("keeps a file in the folder named, in place of a collection", async () => {
-    const sent = serve(({ path }) =>
-      path === "/doc/"
-        ? { doc_id: "pi-1", name: "document.pdf", extract_job_id: "ext_1" }
-        : { id: "ext_1", status: "pending" },
-    );
-    await client().extract(pdf, object, { folderId: "f-1", wait: false });
-    await client().extract(pdf, object, {
-      folderId: "f-1",
-      collection: null,
-      wait: false,
-    });
-    expect(
-      sent.filter((r) => r.path === "/doc/").map((r) => r.form?.folder_id),
-    ).toEqual(["f-1", "f-1"]);
-    expect(sent.some((r) => r.path.startsWith("/collection"))).toBe(false);
-
-    const both = await client()
-      .extract(pdf, object, { folderId: "f-1", collection: "Invoices" })
-      .catch((e) => e);
-    expect(both.code).toBe("INVALID_INPUT");
-  });
-
-  it("warns when the file is stored under another name", async () => {
+  it("warns that collection and folderId are no longer used, and sends neither", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
-      serve(({ path }) =>
-        path === "/collections/"
-          ? { collections: [{ id: "c-9", name: "Page Extract" }], total: 1 }
-          : path === "/doc/"
-            ? { doc_id: "pi-1", name: "sample_1.pdf", extract_job_id: "ext_1" }
-            : { id: "ext_1", status: "pending" },
+      const sent = serve(() => [202, { id: "ext_1", status: "pending" }]);
+      await client().extract(pdf, object, { wait: false });
+      expect(warn).not.toHaveBeenCalled();
+      for (const placed of [
+        { collection: "Invoices" },
+        { collection: null },
+        { folderId: "f-1" },
+        { collection: "Invoices", folderId: "f-1" },
+      ]) {
+        await client().extract(pdf, object, { ...placed, wait: false });
+      }
+      // collection: null is no placement; the others warn once in a process.
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        "extract(): collection and folderId are no longer used",
       );
-      await client().extract({ path: samplePath }, object, { wait: false });
-      expect(warn).toHaveBeenCalledWith(
-        'Document "sample.pdf" was stored as "sample_1.pdf".',
-      );
+      expect(warn.mock.calls[0]?.[0]).toMatch("getCollectionId(name)");
+      expect(sent.map((r) => r.path)).toEqual(Array(5).fill("/extract/"));
+      expect(
+        sent.some((r) => r.form?.collection_id ?? r.form?.folder_id),
+      ).toBe(false);
     } finally {
       warn.mockRestore();
     }

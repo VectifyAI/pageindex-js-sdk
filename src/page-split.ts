@@ -1,18 +1,19 @@
-import type { SplitConfiguration, SplitJob, SplitType } from "./api/types.js";
+import type {
+  DeleteSplitResponse,
+  SplitConfiguration,
+  SplitJob,
+  SplitType,
+} from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
-import { type FileInput, readFileInput, sleep } from "./internal.js";
-import {
-  collectionIdOf,
-  collectionOf,
-  failedOrDeleted,
-  refusedRead,
-  storedDocumentOf,
-  warnJobFileStoredAs,
-} from "./page-extract.js";
+import { type FileInput, sleep, warnJobKeepsNoFile } from "./internal.js";
+import { refusedRead, startJob } from "./page-extract.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
-/** The collection that files given to `split()` are uploaded to by default. */
+/**
+ * @deprecated No longer used: a file sent with `split()` is not kept as a
+ * document.
+ */
 export const PAGE_SPLIT_COLLECTION = "Page Split";
 
 const DEFAULT_TIMEOUT = 3_600_000;
@@ -41,23 +42,26 @@ export interface PageSplitOptions {
    */
   wait?: boolean;
   /**
-   * Milliseconds to wait, the file's upload and processing included.
-   * Default: 3,600,000 (1 hour).
+   * Milliseconds to wait, a document still processing included. Default:
+   * 3,600,000 (1 hour).
    */
   timeout?: number;
   /**
-   * Where a file is uploaded: a collection's name (any case) or ID. A name
-   * none of your collections has makes one. `null` stores the document outside
-   * any collection. Default: `"Page Split"`.
+   * `true` keeps the job, with its result, until you delete it with
+   * `deleteSplit()`, at no charge: read it any time with `getSplit()`.
+   * Default: deleted 7 days after it ends.
+   */
+  persistResults?: boolean;
+  /** The name to send a file under. Default: the file's own name. */
+  fileName?: string;
+  /**
+   * @deprecated No longer used, with a warning: it placed the document a
+   * file sent was kept as. To keep a file, upload it with
+   * `PageSearchClient.upload()` and pass its `doc_id`.
    */
   collection?: string | null;
-  /**
-   * The ID of the folder a file is uploaded to, in place of `collection`:
-   * naming a collection too is refused.
-   */
+  /** @deprecated No longer used, with a warning, as `collection`. */
   folderId?: string;
-  /** The name to store a file under. Default: the file's own name. */
-  fileName?: string;
   signal?: AbortSignal;
 }
 
@@ -80,14 +84,14 @@ export interface WaitSplitOptions {
  * for (const d of job.documents ?? []) console.log(d.start_page, d.end_page, d.type);
  * ```
  *
- * A file is uploaded to the "Page Split" collection, with no outline built.
- * The documents are the ones every other client sees with the same key;
- * `client.documents` is that `PageIndexClient`.
+ * A file is sent with the job, read for it alone and deleted 48 hours after
+ * the job ends; it is not kept as a document. The job is deleted 7 days
+ * after it ends, unless `persistResults` keeps it. The documents are the ones
+ * every other client sees with the same key; `client.documents` is that
+ * `PageIndexClient`.
  */
 export class PageSplitClient {
   readonly documents: PageIndexClient;
-  /** Collection IDs found or made, by the name or ID they were asked for. */
-  private readonly collections = new Map<string, string>();
 
   constructor(config: ProductClientConfig = {}) {
     this.documents = productClient(config, "PageSplitClient");
@@ -97,27 +101,22 @@ export class PageSplitClient {
    * Splits a PDF that bundles several documents into those documents. Every
    * page is read.
    *
-   * @param document The `doc_id` of an uploaded document; one still
-   *   processing is waited for first, and with `wait: false` rejects with HTTP
-   *   409. Or a file: it is uploaded to `collection` with the job, with no
-   *   outline built, and kept as a document from then on. Only the split
-   *   is charged, once the job completes; a job that fails is not charged, and
-   *   leaves a file it uploaded as a failed document, with its name and file
-   *   but no pages, until you delete it. Uploading the same file again uses the
-   *   stored document, unless it failed: then the file is uploaded as a new
-   *   document, usually under a suffixed name such as `name_1.pdf`. A stored
-   *   document still processing is waited for, with `wait: false` too, until
-   *   the job starts.
+   * @param document A file: it is sent with the job, read for it alone and
+   *   deleted 48 hours after the job ends; it is not kept as a document. Or
+   *   the `doc_id` of an uploaded document: one still processing is waited
+   *   for first, and with `wait: false` rejects with HTTP 409. Only the split
+   *   is charged, once the job completes; a job that fails is not charged.
    * @param types The types to label the documents with: `{ name: description }`,
    *   a list of names or of `{ name, description, identifier_key }`, or one
    *   name. `identifier_key` says what tells two documents of that type apart:
    *   two with different identifiers are split. Without types the PDF is split
    *   and every document's type is `null`. 100 at most; the types and `rules`
    *   hold 50,000 characters, all told.
-   * @returns The job. Once completed it has `documents`, in page order, each
-   *   with its `start_page`, `end_page` and `type` (`null` for a document none
-   *   of the types fits), and its `identifier` for a type with an
-   *   `identifier_key` (left out when none is read).
+   * @returns The job; `doc_id` is `null` for a file sent. Once completed it
+   *   has `documents`, in page order, each with its `start_page`, `end_page`
+   *   and `type` (`null` for a document none of the types fits), and its
+   *   `identifier` for a type with an `identifier_key` (left out when none is
+   *   read).
    */
   async split(
     document: string | FileInput,
@@ -126,89 +125,20 @@ export class PageSplitClient {
   ): Promise<SplitJob> {
     const api = this.documents.api;
     const configuration = configurationOf(types, options.rules);
-    const collection = collectionOf(options, PAGE_SPLIT_COLLECTION);
+    warnJobKeepsNoFile("split", options);
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
-    const remaining = () => Math.max(0, deadline - Date.now());
-    const finish = (job: SplitJob) =>
-      options.wait === false
-        ? job
-        : this.done(job, deadline, timeout, options.signal);
-
-    let docId: string;
-    if (typeof document === "string") {
-      if (document.toLowerCase().endsWith(".pdf")) {
-        throw new PageIndexError(
-          `"${document}" looks like a file name, not a doc_id: pass { path: "${document}" } to upload the file.`,
-          "INVALID_INPUT",
-        );
-      }
-      docId = document;
-    } else {
-      const file = await readFileInput(document, options.fileName);
-      for (let last = false; ; last = true) {
-        const sent = await this.send(
-          file,
-          collection,
-          options.folderId,
-          configuration,
-          options.signal,
-        );
-        if ("id" in sent) {
-          await warnJobFileStoredAs(
-            api,
-            file.fileName,
-            sent.doc_id,
-            options.signal,
-          );
-          return finish(sent);
-        }
-        // The file is stored already, and its document still processing.
-        try {
-          await api.waitDocument(sent.doc_id, {
-            timeout: remaining(),
-            signal: options.signal,
-          });
-          docId = sent.doc_id;
-          break;
-        } catch (error) {
-          // It failed or was deleted meanwhile: the file is sent again.
-          const again =
-            !last &&
-            (await failedOrDeleted(
-              api,
-              sent.doc_id,
-              error,
-              deadline,
-              options.signal,
-            ));
-          if (!again) throw error;
-        }
-      }
-    }
-
-    let job: SplitJob;
-    try {
-      job = await api.createSplit({
-        docId,
+    const job = await startJob(api, document, options, deadline, (source) =>
+      api.createSplit({
+        ...source,
         configuration,
+        persistResults: options.persistResults,
         signal: options.signal,
-      });
-    } catch (error) {
-      const notReady =
-        error instanceof PageIndexError && error.statusCode === 409;
-      if (options.wait === false || !notReady) throw error;
-      await api.waitDocument(docId, {
-        timeout: remaining(),
-        signal: options.signal,
-      });
-      job = await api.createSplit({
-        docId,
-        configuration,
-        signal: options.signal,
-      });
-    }
-    return finish(job);
+      }),
+    );
+    return options.wait === false
+      ? job
+      : this.done(job, deadline, timeout, options.signal);
   }
 
   /**
@@ -225,50 +155,22 @@ export class PageSplitClient {
     return this.done(job, deadline, timeout, options.signal);
   }
 
-  /** A split job, with its documents once it is completed. */
+  /**
+   * A split job, with its documents once it is completed. A job is deleted 7
+   * days after it ends, unless it persists its results: then this rejects
+   * with HTTP 404.
+   */
   getSplit(jobId: string): Promise<SplitJob> {
     return this.documents.api.getSplit(jobId);
   }
 
   /**
-   * Sends a file with the job. A file stored already whose document is still
-   * processing starts none: its document comes back.
+   * Deletes a split job that has ended, its result and a PDF sent with it,
+   * before they are deleted on their own; a job that persists its results
+   * goes only this way. One still pending or running rejects with HTTP 409.
    */
-  private async send(
-    file: { blob: Blob; fileName: string },
-    collection: string | null,
-    folderId: string | undefined,
-    configuration: SplitConfiguration,
-    signal?: AbortSignal,
-  ): Promise<SplitJob | { doc_id: string }> {
-    const api = this.documents.api;
-    const create = async () =>
-      api.createSplit({
-        file: file.blob,
-        fileName: file.fileName,
-        collectionId: await collectionIdOf(api, this.collections, collection),
-        folderId,
-        configuration,
-        signal,
-      });
-    try {
-      try {
-        return await create();
-      } catch (error) {
-        // The collection found earlier is gone: find or make it again.
-        const gone =
-          error instanceof PageIndexError &&
-          error.statusCode === 404 &&
-          collection !== null &&
-          this.collections.delete(collection);
-        if (!gone) throw error;
-        return await create();
-      }
-    } catch (error) {
-      const docId = storedDocumentOf(error);
-      if (docId === undefined) throw error;
-      return { doc_id: docId };
-    }
+  deleteSplit(jobId: string): Promise<DeleteSplitResponse> {
+    return this.documents.api.deleteSplit(jobId);
   }
 
   private async done(

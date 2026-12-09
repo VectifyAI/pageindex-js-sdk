@@ -4,9 +4,9 @@ import type {
   ExtractConfiguration,
   ExtractJob,
   ExtractTier,
+  JobSource,
   ListExtractsOptions,
   ListExtractsResponse,
-  SubmitDocumentResponse,
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
@@ -15,11 +15,14 @@ import {
   readFileInput,
   sleep,
   targetPagesOf,
-  warnStoredAs,
+  warnJobKeepsNoFile,
 } from "./internal.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
-/** The collection that files given to `extract()` are uploaded to by default. */
+/**
+ * @deprecated No longer used: a file sent with `extract()` is not kept as a
+ * document.
+ */
 export const PAGE_EXTRACT_COLLECTION = "Page Extract";
 
 const DEFAULT_TIMEOUT = 3_600_000;
@@ -51,23 +54,26 @@ export interface PageExtractOptions {
    */
   wait?: boolean;
   /**
-   * Milliseconds to wait, the file's upload and processing included.
-   * Default: 3,600,000 (an hour).
+   * Milliseconds to wait, a document still processing included. Default:
+   * 3,600,000 (an hour).
    */
   timeout?: number;
   /**
-   * Where a file is uploaded: a collection's name (any case) or ID. A name
-   * none of your collections has makes one. `null` stores the document outside
-   * any collection. Default: `"Page Extract"`.
+   * `true` keeps the job, with its result, until you delete it with
+   * `deleteExtract()`, at no charge: read it any time with `getExtract()`.
+   * Default: deleted 7 days after it ends.
+   */
+  persistResults?: boolean;
+  /** The name to send a file under. Default: the file's own name. */
+  fileName?: string;
+  /**
+   * @deprecated No longer used, with a warning: it placed the document a
+   * file sent was kept as. To keep a file, upload it with
+   * `PageSearchClient.upload()` and pass its `doc_id`.
    */
   collection?: string | null;
-  /**
-   * The ID of the folder a file is uploaded to, in place of `collection`:
-   * naming a collection too is refused.
-   */
+  /** @deprecated No longer used, with a warning, as `collection`. */
   folderId?: string;
-  /** The name to store a file under. Default: the file's own name. */
-  fileName?: string;
   signal?: AbortSignal;
 }
 
@@ -87,14 +93,14 @@ export interface WaitExtractOptions {
  * job.extract_result;
  * ```
  *
- * A file is uploaded to the "Page Extract" collection, with no outline
- * built. The documents are the ones every other client sees with the same
- * key; `client.documents` is that `PageIndexClient`.
+ * A file is sent with the job, read for it alone and deleted 48 hours after
+ * the job ends; it is not kept as a document. The job is deleted 7 days
+ * after it ends, unless `persistResults` keeps it. The documents are the ones
+ * every other client sees with the same key; `client.documents` is that
+ * `PageIndexClient`.
  */
 export class PageExtractClient {
   readonly documents: PageIndexClient;
-  /** Collection IDs found or made, by the name or ID they were asked for. */
-  private readonly collections = new Map<string, string>();
 
   constructor(config: ProductClientConfig = {}) {
     this.documents = productClient(
@@ -112,19 +118,16 @@ export class PageExtractClient {
   /**
    * Extracts JSON that fits `schema` from a PDF.
    *
-   * @param document The `doc_id` of an uploaded document; one still
-   *   processing is waited for first, and with `wait: false` rejects with HTTP
-   *   409. Or a file: it is uploaded to `collection` with the job, with no
-   *   outline built. Only the extraction is charged, once the job
-   *   completes, and the file is kept as a document from then on; a job that
-   *   fails or is cancelled is not charged, and leaves a file it uploaded as a
-   *   failed document, with its name and file but no pages, until you delete
-   *   it. Uploading the same file again uses the stored document, unless it
-   *   failed: then the file is uploaded as a new document, usually under a
-   *   suffixed name such as `name_1.pdf`.
+   * @param document A file: it is sent with the job, read for it alone and
+   *   deleted 48 hours after the job ends; it is not kept as a document. Or
+   *   the `doc_id` of an uploaded document: one still processing is waited
+   *   for first, and with `wait: false` rejects with HTTP 409. Only the
+   *   extraction is charged, once the job completes; a job that fails or is
+   *   cancelled is not charged.
    * @param schema A JSON Schema whose top is an object or an array. With Zod,
    *   pass `z.toJSONSchema(schema)`.
-   * @returns The job. Once completed, `extract_result` holds the JSON.
+   * @returns The job; `doc_id` is `null` for a file sent. Once completed,
+   *   `extract_result` holds the JSON.
    */
   async extract<T = unknown>(
     document: string | FileInput,
@@ -133,85 +136,17 @@ export class PageExtractClient {
   ): Promise<ExtractJob<T>> {
     const api = this.documents.api;
     const configuration = configurationOf(schema, options);
-    const collection = collectionOf(options, PAGE_EXTRACT_COLLECTION);
+    warnJobKeepsNoFile("extract", options);
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
-    const remaining = () => Math.max(0, deadline - Date.now());
-
-    let docId: string;
-    if (typeof document === "string") {
-      if (document.toLowerCase().endsWith(".pdf")) {
-        throw new PageIndexError(
-          `"${document}" looks like a file name, not a doc_id: pass { path: "${document}" } to upload the file.`,
-          "INVALID_INPUT",
-        );
-      }
-      docId = document;
-    } else {
-      const file = await readFileInput(document, options.fileName);
-      for (let last = false; ; last = true) {
-        const stored = await this.store(
-          file,
-          collection,
-          options.folderId,
-          configuration,
-        );
-        if (stored.extract_job_id) {
-          const job = await this.readStarted<T>(
-            stored.extract_job_id,
-            options.signal,
-          );
-          return options.wait === false
-            ? job
-            : this.done(job, deadline, timeout, options.signal);
-        }
-        // No job started: the file is stored already and still processing,
-        // or the server is older than extraction on upload.
-        try {
-          await api.waitDocument(stored.doc_id, {
-            timeout: remaining(),
-            signal: options.signal,
-          });
-          docId = stored.doc_id;
-          break;
-        } catch (error) {
-          // The job it was stored with did not complete, and failed it, or it
-          // was deleted: the file is uploaded again.
-          const again =
-            !last &&
-            (await failedOrDeleted(
-              api,
-              stored.doc_id,
-              error,
-              deadline,
-              options.signal,
-            ));
-          if (!again) throw error;
-        }
-      }
-    }
-
-    let job: ExtractJob<T>;
-    try {
-      job = await api.createExtract<T>({
-        docId,
+    const job = await startJob(api, document, options, deadline, (source) =>
+      api.createExtract<T>({
+        ...source,
         configuration,
+        persistResults: options.persistResults,
         signal: options.signal,
-      });
-    } catch (error) {
-      const notReady =
-        error instanceof PageIndexError && error.statusCode === 409;
-      if (options.wait === false || !notReady) throw error;
-      await api.waitDocument(docId, {
-        timeout: remaining(),
-        signal: options.signal,
-      });
-      job = await api.createExtract<T>({
-        docId,
-        configuration,
-        signal: options.signal,
-      });
-    }
+      }),
+    );
     return options.wait === false
       ? job
       : this.done(job, deadline, timeout, options.signal);
@@ -232,7 +167,11 @@ export class PageExtractClient {
     return this.done(job, deadline, timeout, options.signal);
   }
 
-  /** An extract job, with its result once it is completed. */
+  /**
+   * An extract job, with its result once it is completed. A job is deleted 7
+   * days after it ends, unless it persists its results: then this rejects
+   * with HTTP 404.
+   */
   getExtract<T = unknown>(jobId: string): Promise<ExtractJob<T>> {
     return this.documents.api.getExtract<T>(jobId);
   }
@@ -243,81 +182,20 @@ export class PageExtractClient {
   }
 
   /**
-   * Stops a pending or running extract job: nothing is charged, and a file
-   * uploaded with it stays as a failed document, with its name and file but no
-   * pages, until you delete it. A job that has already ended rejects with HTTP
-   * 409.
+   * Stops a pending or running extract job: nothing is charged. A job that
+   * has already ended rejects with HTTP 409.
    */
   cancelExtract(jobId: string): Promise<ExtractJob> {
     return this.documents.api.cancelExtract(jobId);
   }
 
   /**
-   * Deletes an extract job and its result. The document it read stays; one
-   * uploaded with a job deleted before it completes stays failed.
+   * Deletes an extract job, its result and a PDF sent with it, before they
+   * are deleted on their own; a job that persists its results goes only this
+   * way. A document it read stays.
    */
   deleteExtract(jobId: string): Promise<DeleteExtractResponse> {
     return this.documents.api.deleteExtract(jobId);
-  }
-
-  /**
-   * Uploads a file with the extraction's configuration, so the upload starts
-   * the job. A file stored already that is still processing starts none: its
-   * document comes back with `duplicate`.
-   */
-  private async store(
-    file: { blob: Blob; fileName: string },
-    collection: string | null,
-    folderId: string | undefined,
-    configuration: ExtractConfiguration,
-  ): Promise<SubmitDocumentResponse> {
-    const upload = async () =>
-      this.documents.api.submitDocument(file.blob, file.fileName, {
-        collectionId: await collectionIdOf(
-          this.documents.api,
-          this.collections,
-          collection,
-        ),
-        folderId,
-        index: false,
-        extract: configuration,
-      });
-    try {
-      try {
-        return await upload();
-      } catch (error) {
-        // The collection found earlier is gone: find or make it again.
-        const gone =
-          error instanceof PageIndexError &&
-          error.statusCode === 404 &&
-          collection !== null &&
-          this.collections.delete(collection);
-        if (!gone) throw error;
-        return await upload();
-      }
-    } catch (error) {
-      const docId = storedDocumentOf(error);
-      if (docId === undefined) throw error;
-      return { doc_id: docId, duplicate: true };
-    }
-  }
-
-  /** Reads the job an upload started; a failure names the job. */
-  private async readStarted<T>(
-    jobId: string,
-    signal?: AbortSignal,
-  ): Promise<ExtractJob<T>> {
-    try {
-      return await this.documents.api.getExtract<T>(jobId, signal);
-    } catch (error) {
-      if (signal?.aborted) throw error;
-      throw new PageIndexError(
-        `The upload started extract job ${jobId}, which could not be read: ${(error as Error).message}. It may be running in the cloud: read it with getExtract(jobId), or stop it with cancelExtract(jobId).`,
-        error instanceof PageIndexError ? error.code : "INTERNAL_ERROR",
-        { jobId },
-        error instanceof PageIndexError ? error.statusCode : undefined,
-      );
-    }
   }
 
   private async done<T>(
@@ -364,45 +242,40 @@ export class PageExtractClient {
 }
 
 /**
- * The ID of the collection named or identified, found or made; `collections`
- * keeps the IDs found, by the name or ID they were asked for. Page Classify
- * and Page Split keep their files the same way.
+ * Starts a job with `create` on a file, sent with it, or on the document of
+ * the `doc_id` given: one still processing (HTTP 409) is waited for, up to
+ * `deadline`, unless `wait` is `false`. Page Classify, Page Split and Page
+ * Outline start theirs the same way.
  */
-export async function collectionIdOf(
+export async function startJob<J>(
   api: PageIndexApi,
-  collections: Map<string, string>,
-  collection: string | null,
-): Promise<string | undefined> {
-  if (collection === null) return undefined;
-  const cached = collections.get(collection);
-  if (cached !== undefined) return cached;
-  const name = collection.trim().toLowerCase();
-  const stored = async () =>
-    (await api.listCollections()).collections.find(
-      (c) => c.id === collection || c.name.toLowerCase() === name,
-    )?.id;
-
-  let found = await stored();
-  if (found === undefined) {
-    try {
-      found = (await api.createCollection({ name: collection })).collection.id;
-    } catch (error) {
-      if (!(error instanceof PageIndexError && error.statusCode === 409)) {
-        throw error;
-      }
-      found = await stored();
-      if (found === undefined) {
-        throw new PageIndexError(
-          `A collection named like '${collection}' exists, but not by that spelling: pass its exact name or ID.`,
-          "INVALID_INPUT",
-          undefined,
-          409,
-        );
-      }
-    }
+  document: string | FileInput,
+  options: { fileName?: string; wait?: boolean; signal?: AbortSignal },
+  deadline: number,
+  create: (source: JobSource) => Promise<J>,
+): Promise<J> {
+  if (typeof document !== "string") {
+    const { blob, fileName } = await readFileInput(document, options.fileName);
+    return create({ file: blob, fileName });
   }
-  collections.set(collection, found);
-  return found;
+  if (document.toLowerCase().endsWith(".pdf")) {
+    throw new PageIndexError(
+      `"${document}" looks like a file name, not a doc_id: pass { path: "${document}" } to send the file.`,
+      "INVALID_INPUT",
+    );
+  }
+  try {
+    return await create({ docId: document });
+  } catch (error) {
+    const notReady =
+      error instanceof PageIndexError && error.statusCode === 409;
+    if (options.wait === false || !notReady) throw error;
+  }
+  await api.waitDocument(document, {
+    timeout: Math.max(0, deadline - Date.now()),
+    signal: options.signal,
+  });
+  return create({ docId: document });
 }
 
 function configurationOf(
@@ -428,67 +301,6 @@ function configurationOf(
 }
 
 /**
- * Whether a stored document that could not be waited for failed or was
- * deleted meanwhile, so its file can be sent again. Unsure (out of time, or its
- * status unreadable) is no: the caller then rethrows the error that waiting
- * gave.
- */
-export async function failedOrDeleted(
-  api: PageIndexApi,
-  docId: string,
-  error: unknown,
-  deadline: number,
-  signal?: AbortSignal,
-): Promise<boolean> {
-  if (!(error instanceof PageIndexError) || signal?.aborted) return false;
-  if (error.statusCode === 404) return true;
-  if (Date.now() >= deadline) return false;
-  try {
-    return (await api.getDocument(docId, signal)).status === "failed";
-  } catch {
-    return false;
-  }
-}
-
-/**
- * The collection a file goes to: `collection`, by default `fallback`; with
- * `folderId`, none. Naming a collection and a folder is refused. Page Classify
- * and Page Split place their files the same way.
- */
-export function collectionOf(
-  options: { collection?: string | null; folderId?: string },
-  fallback: string,
-): string | null {
-  if (options.folderId === undefined) {
-    return options.collection === undefined ? fallback : options.collection;
-  }
-  if (options.collection !== undefined && options.collection !== null) {
-    throw new PageIndexError(
-      "Pass collection or folderId, not both.",
-      "INVALID_INPUT",
-    );
-  }
-  return null;
-}
-
-/**
- * Warns when a file sent with a job was stored under another name. The job has
- * started: a failed read of the name gives no warning.
- */
-export async function warnJobFileStoredAs(
-  api: PageIndexApi,
-  fileName: string,
-  docId: string,
-  signal?: AbortSignal,
-): Promise<void> {
-  try {
-    warnStoredAs(fileName, (await api.getDocument(docId, signal)).name);
-  } catch {
-    // The name is unknown: no warning.
-  }
-}
-
-/**
  * A job read refused for good (401, 403, 404): waiting rejects at once. Any
  * other failed read is tried again, up to three in a row. Page Classify and
  * Page Split wait the same way.
@@ -496,20 +308,4 @@ export async function warnJobFileStoredAs(
 export function refusedRead(error: unknown): boolean {
   const status = error instanceof PageIndexError ? error.statusCode : undefined;
   return status === 401 || status === 403 || status === 404;
-}
-
-/**
- * The stored document a 409 upload names: the same file, uploaded already,
- * still processing.
- */
-export function storedDocumentOf(error: unknown): string | undefined {
-  if (!(error instanceof PageIndexError) || error.statusCode !== 409) {
-    return undefined;
-  }
-  const detail = error.details?.detail;
-  if (detail && typeof detail === "object") {
-    const { doc_id } = detail as { doc_id?: unknown };
-    if (typeof doc_id === "string" && doc_id) return doc_id;
-  }
-  return undefined;
 }

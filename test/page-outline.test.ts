@@ -169,11 +169,55 @@ describe("PageOutlineClient", () => {
     });
   });
 
-  it("rejects a string, which is no file", async () => {
-    await expect(
-      // @ts-expect-error: a path goes in { path }.
-      client().outline("report.pdf"),
-    ).rejects.toThrow('pass { path: "report.pdf" }');
+  it("outlines an uploaded document, waiting for its pages first", async () => {
+    const notReady = [409, { detail: "The document's pages are not ready." }];
+    const made = {
+      id: "otl_3",
+      status: "completed",
+      doc_id: "pi-1",
+      result: { pages: 1, outline: [{ title: "Hello", level: 1, page: 1 }] },
+    };
+    const sent = replies(
+      notReady,
+      { id: "pi-1", status: "processing" },
+      { id: "pi-1", status: "completed" },
+      [202, made],
+    );
+
+    const job = await client().outline("pi-1", {
+      outlineStructure: "hierarchical",
+      persistResults: true,
+      format: "json",
+    });
+
+    expect(job).toEqual(made);
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["POST", "/outline/"],
+      ["GET", "/doc/pi-1/metadata"],
+      ["GET", "/doc/pi-1/metadata"],
+      ["POST", "/outline/"],
+    ]);
+    expect(sent[3]?.form).toEqual({
+      outline_structure: "hierarchical",
+      persist_results: "true",
+      doc_id: "pi-1",
+    });
+    expect(sent[3]?.file).toBeUndefined();
+
+    // Without waiting, a document not ready is the caller's to retry.
+    replies(notReady);
+    const error = await client()
+      .outline("pi-1", { wait: false })
+      .catch((e) => e);
+    expect(error.statusCode).toBe(409);
+  });
+
+  it("refuses a file name given as a doc_id, and sends nothing", async () => {
+    const sent = replies();
+    await expect(client().outline("report.pdf")).rejects.toThrow(
+      'pass { path: "report.pdf" }',
+    );
+    expect(sent).toHaveLength(0);
   });
 
   it("waits for, reads and deletes a job", async () => {

@@ -6,7 +6,8 @@ import type {
 } from "./api/types.js";
 import type { PageIndexClient } from "./client.js";
 import { PageIndexError } from "./errors.js";
-import { type FileInput, readFileInput, sleep } from "./internal.js";
+import { type FileInput, sleep } from "./internal.js";
+import { startJob } from "./page-extract.js";
 import { type ProductClientConfig, productClient } from "./product-client.js";
 
 const DEFAULT_TIMEOUT = 3_600_000;
@@ -42,14 +43,18 @@ export interface PageOutlineOptions {
    * or completed with an outline made before.
    */
   wait?: boolean;
-  /** Milliseconds to wait. Default: 3,600,000 (1 hour). */
+  /**
+   * Milliseconds to wait, a document still processing included. Default:
+   * 3,600,000 (1 hour).
+   */
   timeout?: number;
-  /** The name to send the file under. Default: the file's own name. */
+  /** The name to send a file under. Default: the file's own name. */
   fileName?: string;
   /**
-   * The same PDF sent again with the same `tier` and `outlineStructure`,
-   * within 7 days of the job that made its outline, gets that outline at
-   * once, free (default). `false` makes the outline again, charged.
+   * The same PDF sent again, or the same document, with the same `tier` and
+   * `outlineStructure`, within 7 days of the job that made its outline, gets
+   * that outline at once, free (default). `false` makes the outline again,
+   * charged.
    */
   cache?: boolean;
   /**
@@ -81,7 +86,8 @@ export interface WaitOutlineJobOptions {
  *
  * The PDF is deleted 48 hours after the job ends, and the job, with its
  * outline, 7 days after, or kept until you delete it with `persistResults`;
- * `deleteOutline()` deletes both sooner.
+ * `deleteOutline()` deletes both sooner. `outline()` takes the `doc_id` of
+ * an uploaded document too.
  */
 export class PageOutlineClient {
   readonly documents: PageIndexClient;
@@ -93,45 +99,47 @@ export class PageOutlineClient {
   /**
    * Outlines a PDF.
    *
-   * @returns The job. Once completed it has `result`, `{ pages, outline }`:
-   *   the page count and the headings, one string, or with `format: "json"`
-   *   a list, each `{ title, level, page }`, without `level` when flat; and
-   *   `usage`, `{ pages, credits }`. Once failed, `error_message`.
+   * @param document A file: it is sent with the job and deleted 48 hours
+   *   after the job ends; it is not kept as a document. Or the `doc_id` of an
+   *   uploaded document: one still processing is waited for first, and with
+   *   `wait: false` rejects with HTTP 409. The outline is the job's; the
+   *   document's own, which `getOutline()` of `PageIndexApi` reads, is not
+   *   changed.
+   * @returns The job; `doc_id` is `null` for a file sent. Once completed it
+   *   has `result`, `{ pages, outline }`: the page count and the headings,
+   *   one string, or with `format: "json"` a list, each
+   *   `{ title, level, page }`, without `level` when flat; and `usage`,
+   *   `{ pages, credits }`. Once failed, `error_message`.
    */
   outline(
-    file: FileInput,
+    document: string | FileInput,
     options: PageOutlineOptions & { format: "json" },
   ): Promise<OutlineJob>;
   outline(
-    file: FileInput,
+    document: string | FileInput,
     options?: PageOutlineOptions & { format?: "text" },
   ): Promise<OutlineJob<string>>;
   outline(
-    file: FileInput,
+    document: string | FileInput,
     options?: PageOutlineOptions,
   ): Promise<OutlineJob | OutlineJob<string>>;
   async outline(
-    file: FileInput,
+    document: string | FileInput,
     options: PageOutlineOptions = {},
   ): Promise<OutlineJob | OutlineJob<string>> {
-    if (typeof file === "string") {
-      throw new PageIndexError(
-        `outline() takes a file, not a string: pass { path: "${file}" } to send a file on disk.`,
-        "INVALID_INPUT",
-      );
-    }
+    const api = this.documents.api;
     const timeout = options.timeout ?? DEFAULT_TIMEOUT;
     const deadline = Date.now() + timeout;
-    const { blob, fileName } = await readFileInput(file, options.fileName);
-    const job = await this.documents.api.createOutline({
-      file: blob,
-      fileName,
-      outlineStructure: options.outlineStructure,
-      tier: options.tier,
-      cache: options.cache,
-      persistResults: options.persistResults,
-      signal: options.signal,
-    });
+    const job = await startJob(api, document, options, deadline, (source) =>
+      api.createOutline({
+        ...source,
+        outlineStructure: options.outlineStructure,
+        tier: options.tier,
+        cache: options.cache,
+        persistResults: options.persistResults,
+        signal: options.signal,
+      }),
+    );
     // An outline made before comes back with the job, completed and as JSON,
     // with wait: false too
     const current =

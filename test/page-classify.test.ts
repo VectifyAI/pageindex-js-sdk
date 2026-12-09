@@ -13,10 +13,6 @@ function client() {
 }
 
 const pdf = new Uint8Array([0x25, 0x50, 0x44, 0x46]);
-const collections = {
-  collections: [{ id: "c-9", name: "Page Classify" }],
-  total: 1,
-};
 
 afterEach(() => {
   vi.unstubAllGlobals();
@@ -32,15 +28,13 @@ describe("PageClassifyClient.classify", () => {
     const done = {
       id: "cls_1",
       status: "completed",
-      doc_id: "pi-1",
+      doc_id: null,
       pages: [{ page: 3, type: null, confidence: 0.88 }],
       failed_pages: [],
     };
     const sent = replies(
-      collections,
-      { id: "cls_1", status: "pending", doc_id: "pi-1" },
-      { id: "pi-1", name: "mixed.pdf", status: "processing" },
-      { id: "cls_1", status: "running", doc_id: "pi-1" },
+      { id: "cls_1", status: "pending", doc_id: null },
+      { id: "cls_1", status: "running", doc_id: null },
       done,
     );
 
@@ -51,17 +45,15 @@ describe("PageClassifyClient.classify", () => {
     );
 
     expect(job).toEqual(done);
-    // The document's stored name is read once the job has started.
+    // No collection and no document: the file goes with the job.
     expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
       ["POST", "/classify/"],
-      ["GET", "/doc/pi-1/metadata"],
       ["GET", "/classify/cls_1/"],
       ["GET", "/classify/cls_1/"],
     ]);
-    expect(sent[1]?.file).toEqual({ name: "mixed.pdf", size: 4 });
-    const { configuration, ...form } = sent[1]?.form ?? {};
-    expect(form).toEqual({ collection_id: "c-9" });
+    expect(sent[0]?.file).toEqual({ name: "mixed.pdf", size: 4 });
+    const { configuration, ...form } = sent[0]?.form ?? {};
+    expect(form).toEqual({});
     expect(JSON.parse(configuration ?? "")).toEqual({
       types: [
         { name: "invoice", description: "A bill asking for payment" },
@@ -116,62 +108,17 @@ describe("PageClassifyClient.classify", () => {
     expect(error.statusCode).toBe(409);
   });
 
-  it("classifies the stored document of a file sent again while it processes", async () => {
-    const done = { id: "cls_3", status: "completed", doc_id: "pi-7" };
-    const sent = replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      { id: "pi-7", status: "completed" },
-      done,
-    );
-
-    expect(await client().classify(pdf, ["invoice"])).toEqual(done);
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/classify/"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["POST", "/classify/"],
+  it("keeps the job until it is deleted with persistResults", async () => {
+    const sent = serve(() => ({ id: "cls_1", status: "pending" }));
+    const options = { persistResults: true, wait: false };
+    await client().classify(pdf, ["invoice"], options);
+    await client().classify("pi-1", ["invoice"], options);
+    await client().classify(pdf, ["invoice"], { wait: false });
+    expect(sent.map((r) => r.form?.persist_results)).toEqual([
+      "true",
+      "true",
+      undefined,
     ]);
-    expect(sent[3]?.form?.doc_id).toBe("pi-7");
-    expect(sent[3]?.file).toBeUndefined();
-  });
-
-  it("waits for the stored document of a file sent again, with wait: false too, until the job starts", async () => {
-    const pending = { id: "cls_9", status: "pending", doc_id: "pi-7" };
-    const sent = replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      { id: "pi-7", status: "processing" },
-      { id: "pi-7", status: "completed" },
-      pending,
-    );
-
-    expect(await client().classify(pdf, ["invoice"], { wait: false })).toEqual(
-      pending,
-    );
-    expect(sent.map((r) => [r.method, r.path])).toEqual([
-      ["GET", "/collections/"],
-      ["POST", "/classify/"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["GET", "/doc/pi-7/metadata"],
-      ["POST", "/classify/"],
-    ]);
-    expect(sent[4]?.form?.doc_id).toBe("pi-7");
-  });
-
-  it("keeps the wait's error when the stored document's status cannot be read", async () => {
-    replies(
-      collections,
-      [409, { detail: { message: "Still processing.", doc_id: "pi-7" } }],
-      [403, { detail: "Waiting was refused." }],
-      [403, { detail: "Reading was refused." }],
-    );
-
-    const error = await client()
-      .classify(pdf, ["invoice"])
-      .catch((e) => e);
-    expect(error).toBeInstanceOf(PageIndexError);
-    expect(error.message).toContain("Waiting was refused.");
   });
 
   it("rejects with the job when it fails", async () => {
@@ -315,46 +262,46 @@ describe("PageClassifyClient types, folders and job reads", () => {
     ]);
   });
 
-  it("keeps a file in the folder named, and warns when it is stored under another name", async () => {
+  it("warns that collection and folderId are no longer used, and sends neither", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
-      const sent = replies(pending, {
-        id: "pi-1",
-        name: "scan_1.pdf",
-        status: "processing",
-      });
+      const sent = replies(pending, pending);
       await client().classify(pdf, ["invoice"], {
         folderId: "f-1",
-        fileName: "scan.pdf",
+        collection: "Scans",
         wait: false,
       });
+      await client().classify(pdf, ["invoice"], { wait: false });
+      expect(warn).toHaveBeenCalledTimes(1);
+      expect(warn.mock.calls[0]?.[0]).toMatch(
+        "classify(): collection and folderId are no longer used",
+      );
       expect(sent.map((r) => [r.method, r.path])).toEqual([
         ["POST", "/classify/"],
-        ["GET", "/doc/pi-1/metadata"],
+        ["POST", "/classify/"],
       ]);
       const { configuration, ...form } = sent[0]?.form ?? {};
-      expect(form).toEqual({ folder_id: "f-1" });
-      expect(warn).toHaveBeenCalledWith(
-        'Document "scan.pdf" was stored as "scan_1.pdf".',
-      );
-
-      // A failed read of the name gives no warning: the job has started.
-      warn.mockClear();
-      replies(pending, [404, { detail: "Document not found." }]);
-      const job = await client().classify(pdf, ["invoice"], {
-        folderId: "f-1",
-        wait: false,
-      });
-      expect(job).toEqual(pending);
-      expect(warn).not.toHaveBeenCalled();
+      expect(form).toEqual({});
     } finally {
       warn.mockRestore();
     }
+  });
 
-    const both = await client()
-      .classify(pdf, ["invoice"], { folderId: "f-1", collection: "Scans" })
+  it("deletes a job", async () => {
+    const sent = serve(() => ({ id: "cls/1", deleted: true }));
+    expect(await client().deleteClassify("cls/1")).toEqual({
+      id: "cls/1",
+      deleted: true,
+    });
+    expect(sent.map((r) => [r.method, r.path])).toEqual([
+      ["DELETE", "/classify/cls%2F1/"],
+    ]);
+
+    serve(() => [409, { detail: "Classify job cls_1 is still running." }]);
+    const error = await client()
+      .deleteClassify("cls_1")
       .catch((e) => e);
-    expect(both.code).toBe("INVALID_INPUT");
+    expect(error.statusCode).toBe(409);
   });
 
   it("reads a job again after a failed read: gives up on the third in a row, or at once on a 404", async () => {

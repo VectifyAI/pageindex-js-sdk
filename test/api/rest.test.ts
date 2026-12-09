@@ -64,20 +64,6 @@ describe("submitDocument", () => {
       tier: "pro",
     });
   });
-
-  it("sends an extraction to start with the upload", async () => {
-    const sent = serve(() => ({ doc_id: "pi-1", extract_job_id: "ext_1" }));
-    const configuration = { data_schema: { type: "object" }, tier: "pro" };
-
-    const result = await api().submitDocument(new Uint8Array([1]), "a.pdf", {
-      index: false,
-      extract: configuration,
-    });
-
-    expect(result.extract_job_id).toBe("ext_1");
-    expect(sent[0]?.form?.algorithm).toBe("none");
-    expect(JSON.parse(sent[0]?.form?.extract ?? "")).toEqual(configuration);
-  });
 });
 
 describe("errors", () => {

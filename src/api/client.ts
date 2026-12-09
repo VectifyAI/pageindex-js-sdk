@@ -17,11 +17,13 @@ import type {
   CreateFolderResponse,
   CreateOutlineOptions,
   CreateSplitOptions,
+  DeleteClassifyResponse,
   DeleteCollectionResponse,
   DeleteDocumentResponse,
   DeleteExtractResponse,
   DeleteFolderResponse,
   DeleteOutlineResponse,
+  DeleteSplitResponse,
   ExtractJob,
   GetDocumentMetadataResponse,
   GetOutlineOptions,
@@ -29,6 +31,7 @@ import type {
   GetOutlineTextResponse,
   GetTreeOptions,
   GetTreeResponse,
+  JobSource,
   ListCollectionsResponse,
   ListDocumentsOptions,
   ListDocumentsResponse,
@@ -107,9 +110,6 @@ export class PageIndexApi {
     }
     if (options?.metadata !== undefined) {
       formData.append("metadata", JSON.stringify(options.metadata));
-    }
-    if (options?.extract !== undefined) {
-      formData.append("extract", JSON.stringify(options.extract));
     }
     const result = await this.requestMultipart<SubmitDocumentResponse>(
       "/doc/",
@@ -625,17 +625,18 @@ export class PageIndexApi {
   }
 
   /**
-   * Starts an extract job on an uploaded document. A document still
-   * processing is refused with HTTP 409.
+   * Starts an extract job on an uploaded document (`docId`), or on a PDF sent
+   * with it (`file`), read for the job alone and deleted 48 hours after it
+   * ends. The job is deleted 7 days after it ends, unless `persistResults`
+   * keeps it. A document still processing is refused with HTTP 409.
    */
   async createExtract<T = unknown>(
     options: CreateExtractOptions,
   ): Promise<ExtractJob<T>> {
     return this.request<ExtractJob<T>>("/extract/", {
       method: "POST",
-      body: new URLSearchParams({
+      body: jobForm("createExtract", options, {
         configuration: JSON.stringify(options.configuration),
-        doc_id: options.docId,
       }),
       signal: options.signal,
     });
@@ -678,7 +679,10 @@ export class PageIndexApi {
     );
   }
 
-  /** Deletes an extract job and its result. The document it read stays. */
+  /**
+   * Deletes an extract job, its result and a PDF sent with it. A document it
+   * read stays.
+   */
   async deleteExtract(jobId: string): Promise<DeleteExtractResponse> {
     return this.request<DeleteExtractResponse>(
       `/extract/${encodeURIComponent(jobId)}/`,
@@ -688,37 +692,16 @@ export class PageIndexApi {
 
   /**
    * Starts a classify job on an uploaded document (`docId`), or on a PDF sent
-   * with it (`file`), which is kept as a document. A document still
-   * processing is refused with HTTP 409; for a file stored already, the 409's
-   * `details.detail.doc_id` names its document.
+   * with it (`file`), read for the job alone and deleted 48 hours after it
+   * ends. The job is deleted 7 days after it ends, unless `persistResults`
+   * keeps it. A document still processing is refused with HTTP 409.
    */
   async createClassify(options: CreateClassifyOptions): Promise<ClassifyJob> {
-    if ((options.docId === undefined) === (options.file === undefined)) {
-      throw new PageIndexError(
-        "createClassify takes docId or file, not both or neither.",
-        "INVALID_INPUT",
-      );
-    }
-    const formData = new FormData();
-    formData.append("configuration", JSON.stringify(options.configuration));
-    if (options.docId !== undefined) {
-      formData.append("doc_id", options.docId);
-    }
-    if (options.file !== undefined) {
-      formData.append("file", options.file, options.fileName ?? "document.pdf");
-      const folderId =
-        options.folderId ??
-        (options.collectionId === undefined ? this.folderScope : undefined);
-      if (folderId) {
-        formData.append("folder_id", folderId);
-      }
-      if (options.collectionId !== undefined) {
-        formData.append("collection_id", options.collectionId);
-      }
-    }
     return this.request<ClassifyJob>("/classify/", {
       method: "POST",
-      body: formData,
+      body: jobForm("createClassify", options, {
+        configuration: JSON.stringify(options.configuration),
+      }),
       signal: options.signal,
     });
   }
@@ -732,38 +715,28 @@ export class PageIndexApi {
   }
 
   /**
+   * Deletes a classify job that has ended, its result and a PDF sent with it.
+   * One still pending or running is refused with HTTP 409.
+   */
+  async deleteClassify(jobId: string): Promise<DeleteClassifyResponse> {
+    return this.request<DeleteClassifyResponse>(
+      `/classify/${encodeURIComponent(jobId)}/`,
+      { method: "DELETE" },
+    );
+  }
+
+  /**
    * Starts a split job on an uploaded document (`docId`), or on a PDF sent
-   * with it (`file`), which is kept as a document. A document still
-   * processing is refused with HTTP 409; for a file stored already, the 409's
-   * `details.detail.doc_id` names its document.
+   * with it (`file`), read for the job alone and deleted 48 hours after it
+   * ends. The job is deleted 7 days after it ends, unless `persistResults`
+   * keeps it. A document still processing is refused with HTTP 409.
    */
   async createSplit(options: CreateSplitOptions): Promise<SplitJob> {
-    if ((options.docId === undefined) === (options.file === undefined)) {
-      throw new PageIndexError(
-        "createSplit takes docId or file, not both or neither.",
-        "INVALID_INPUT",
-      );
-    }
-    const formData = new FormData();
-    formData.append("configuration", JSON.stringify(options.configuration));
-    if (options.docId !== undefined) {
-      formData.append("doc_id", options.docId);
-    }
-    if (options.file !== undefined) {
-      formData.append("file", options.file, options.fileName ?? "document.pdf");
-      const folderId =
-        options.folderId ??
-        (options.collectionId === undefined ? this.folderScope : undefined);
-      if (folderId) {
-        formData.append("folder_id", folderId);
-      }
-      if (options.collectionId !== undefined) {
-        formData.append("collection_id", options.collectionId);
-      }
-    }
     return this.request<SplitJob>("/split/", {
       method: "POST",
-      body: formData,
+      body: jobForm("createSplit", options, {
+        configuration: JSON.stringify(options.configuration),
+      }),
       signal: options.signal,
     });
   }
@@ -776,29 +749,31 @@ export class PageIndexApi {
   }
 
   /**
-   * Starts an outline job on a PDF sent with it, which is not kept as a
-   * document. The PDF is deleted 48 hours after the job ends, and the job,
-   * with its outline, 7 days after, unless `persistResults` keeps it; a job
-   * that fails is free.
+   * Deletes a split job that has ended, its result and a PDF sent with it.
+   * One still pending or running is refused with HTTP 409.
+   */
+  async deleteSplit(jobId: string): Promise<DeleteSplitResponse> {
+    return this.request<DeleteSplitResponse>(
+      `/split/${encodeURIComponent(jobId)}/`,
+      { method: "DELETE" },
+    );
+  }
+
+  /**
+   * Starts an outline job on an uploaded document (`docId`), or on a PDF sent
+   * with it (`file`), which is not kept as a document. The PDF is deleted 48
+   * hours after the job ends, and the job, with its outline, 7 days after,
+   * unless `persistResults` keeps it; a job that fails is free. A document
+   * still processing is refused with HTTP 409.
    */
   async createOutline(options: CreateOutlineOptions): Promise<OutlineJob> {
-    const formData = new FormData();
-    if (options.outlineStructure !== undefined) {
-      formData.append("outline_structure", options.outlineStructure);
-    }
-    if (options.tier !== undefined) {
-      formData.append("tier", options.tier);
-    }
-    if (options.cache === false) {
-      formData.append("cache", "false");
-    }
-    if (options.persistResults === true) {
-      formData.append("persist_results", "true");
-    }
-    formData.append("file", options.file, options.fileName ?? "document.pdf");
     return this.request<OutlineJob>("/outline/", {
       method: "POST",
-      body: formData,
+      body: jobForm("createOutline", options, {
+        outline_structure: options.outlineStructure,
+        tier: options.tier,
+        cache: options.cache === false ? "false" : undefined,
+      }),
       signal: options.signal,
     });
   }
@@ -830,7 +805,10 @@ export class PageIndexApi {
     );
   }
 
-  /** Deletes an outline job that has ended, and its outline. */
+  /**
+   * Deletes an outline job that has ended, its outline and a PDF sent with it.
+   * One still pending or running is refused with HTTP 409.
+   */
   async deleteOutlineJob(jobId: string): Promise<DeleteOutlineResponse> {
     return this.request<DeleteOutlineResponse>(
       `/outline/${encodeURIComponent(jobId)}/`,
@@ -1043,6 +1021,38 @@ export class PageIndexApi {
         return "INTERNAL_ERROR" as const;
     }
   }
+}
+
+/**
+ * A job's form: its `fields` that are set, `persist_results` when it is, and
+ * what the job reads, a document (`doc_id`) or a PDF sent with it (`file`).
+ */
+function jobForm(
+  method: string,
+  options: JobSource & { persistResults?: boolean },
+  fields: Record<string, string | undefined>,
+): FormData {
+  // null, which a caller without types may pass, is no docId or file either
+  if ((options.docId == null) === (options.file == null)) {
+    throw new PageIndexError(
+      `${method} takes docId or file, not both or neither.`,
+      "INVALID_INPUT",
+    );
+  }
+  const formData = new FormData();
+  for (const [name, value] of Object.entries(fields)) {
+    if (value !== undefined) formData.append(name, value);
+  }
+  if (options.persistResults === true) {
+    formData.append("persist_results", "true");
+  }
+  if (options.docId != null) {
+    formData.append("doc_id", options.docId);
+  }
+  if (options.file != null) {
+    formData.append("file", options.file, options.fileName ?? "document.pdf");
+  }
+  return formData;
 }
 
 /** A message the API sent: a string, or an object's `message`. */

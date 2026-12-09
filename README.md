@@ -78,21 +78,25 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `deleteCollection(collectionId)`           | Delete a collection and its documents           |
 | `searchPages(docId, options)`              | Judge one document's pages against questions    |
 | `searchDocuments(options)`                 | Judge documents against questions               |
-| `createExtract(options)`                   | Start an extract job                            |
+| `createExtract(options)`                   | Start an extract job on a document or a file    |
 | `getExtract(jobId)`                        | Get an extract job and its result               |
 | `listExtracts(options?)`                   | List extract jobs                               |
 | `cancelExtract(jobId)`                     | Cancel an extract job                           |
 | `deleteExtract(jobId)`                     | Delete an extract job                           |
 | `createClassify(options)`                  | Start a classify job on a document or a file    |
 | `getClassify(jobId)`                       | Get a classify job and its result               |
+| `deleteClassify(jobId)`                    | Delete a classify job that has ended            |
 | `createSplit(options)`                     | Start a split job on a document or a file       |
 | `getSplit(jobId)`                          | Get a split job and its documents               |
-| `createOutline(options)`                   | Start an outline job on a file                  |
+| `deleteSplit(jobId)`                       | Delete a split job that has ended               |
+| `createOutline(options)`                   | Start an outline job on a document or a file    |
 | `getOutlineJob(jobId, options?)`           | Get an outline job and its outline              |
 | `deleteOutlineJob(jobId)`                  | Delete an outline job that has ended            |
 | `chatCompletions(params)`                  | Chat with documents (streaming & non-streaming) |
 
-`submitDocument` takes `{ outlineStructure: "hierarchical" }` to build an outline whose headings are nested, each with its level, in place of the flat one; `waitOutline(docId, "hierarchical")` waits until it is built. It takes `{ index: false }` to store the pages and build no outline. Such an upload costs less. `buildOutline()` builds the outline later. With `index: false`, `extract` starts an extract job on the uploaded PDF, and the upload is not charged on its own.
+`submitDocument` takes `{ outlineStructure: "hierarchical" }` to build an outline whose headings are nested, each with its level, in place of the flat one; `waitOutline(docId, "hierarchical")` waits until it is built. It takes `{ index: false }` to store the pages and build no outline. Such an upload costs less. `buildOutline()` builds the outline later.
+
+A job (`createExtract`, `createClassify`, `createSplit`, `createOutline`) reads an uploaded document (`docId`) or a PDF sent with it (`file`). A PDF sent is read for the job alone: it isn't kept as a document, and it is deleted 48 hours after the job ends. The job is deleted 7 days after it ends, unless `persistResults: true` keeps it until you delete it, at no charge.
 
 ## Page Search (`PageSearchClient`)
 
@@ -145,7 +149,7 @@ const schema = {
   properties: { total: { type: 'number' }, currency: { type: 'string' } },
 };
 
-// From a file: it is uploaded to the "Page Extract" collection with the job
+// From a file: it is sent with the job, and not kept as a document
 const job = await extract.extract<{ total: number; currency: string }>(
   { path: './invoice.pdf' },
   schema,
@@ -158,9 +162,9 @@ const pending = await extract.extract('doc-id', schema, { wait: false });
 const completed = await extract.waitExtract(pending.id);
 ```
 
-A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. With Zod, pass `z.toJSONSchema(schema)` as the schema.
+A string is a `doc_id`. To send a file, pass bytes, a `Blob`, or `{ path }`. With Zod, pass `z.toJSONSchema(schema)` as the schema.
 
-A file is uploaded with its job, and only the extraction is charged, once the job completes: the file is kept as a document from then on. A job that fails or is cancelled is not charged, and leaves the file as a failed document, with its name and file but no pages, until you delete it; uploading the same file again then makes a new document.
+A file is sent with the job and read for it alone: it isn't kept as a document, and it is deleted 48 hours after the job ends. To extract from the same file more than once, upload it with `PageSearchClient.upload()` and pass its `doc_id`. Only the extraction is charged, once the job completes; a job that fails or is cancelled is not charged. The job is deleted 7 days after it ends, or sooner with `deleteExtract(jobId)`; `persistResults: true` keeps it until you delete it, at no charge.
 
 A job can take a minute or more. `extract()` waits up to `timeout`, which is one hour by default. If a job fails, is cancelled, or does not end within `timeout`, `extract()` rejects with a `PageIndexError` whose `details.job` holds the job. A job that does not end in time continues in the cloud: read it later with `getExtract(jobId)`.
 
@@ -182,7 +186,7 @@ const types = {
   utility_bill: null, // the name alone is clear enough
 };
 
-// One type for the document: it is uploaded to the "Page Classify" collection with the job
+// One type for the document: the file is sent with the job, and not kept as a document
 const job = await classify.classify({ path: './scan.pdf' }, types);
 console.log(job.type, job.confidence); // invoice 0.96
 
@@ -191,9 +195,9 @@ const pages = await classify.classify('doc-id', types, { granularity: 'page' });
 for (const p of pages.pages ?? []) console.log(p.page, p.type, p.confidence);
 ```
 
-A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }` or a list of names. A document or page that is none of them gets the type `null`.
+A string is a `doc_id`. To send a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }` or a list of names. A document or page that is none of them gets the type `null`.
 
-A document is classified on its first 5 pages, and `"page"` reads every page, unless `pages` names others, such as `pages: [2, 6]`. Classifying costs $0.001 a page read, charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
+A document is classified on its first 5 pages, and `"page"` reads every page, unless `pages` names others, such as `pages: [2, 6]`. Classifying costs $0.001 a page read, charged once the job completes; a job that fails is not charged. A file is sent with the job and read for it alone: it isn't kept as a document, and it is deleted 48 hours after the job ends. The job is deleted 7 days after it ends, or sooner with `deleteClassify(jobId)`; `persistResults: true` keeps it until you delete it, at no charge.
 
 `classify()` waits up to `timeout`, 30 minutes by default; a job usually takes seconds. If it fails, could not read some of its pages (listed in the job's `failed_pages` and left out of its result), or does not end in time, `classify()` rejects with a `PageIndexError` whose `details.job` holds the job. With `wait: false` it resolves with the job pending: `waitClassify(jobId)` or `getClassify(jobId)` reads it later.
 
@@ -206,7 +210,7 @@ import { PageSplitClient } from '@pageindex/sdk';
 
 const split = new PageSplitClient(); // Reads PAGEINDEX_API_KEY
 
-// It is uploaded to the "Page Split" collection with the job
+// The file is sent with the job, and not kept as a document
 const job = await split.split(
   { path: './returns.pdf' },
   [
@@ -220,9 +224,9 @@ for (const d of job.documents ?? []) console.log(d.start_page, d.end_page, d.typ
 // 4 5 Schedule K-1 ABC Partners LP
 ```
 
-A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }`, a list of names, or a list of `{ name, description, identifier_key }`; they are optional. A document none of them fits gets the type `null`. `identifier_key` says what tells two documents of a type apart: two with different identifiers are always split, and each answers its `identifier`. `rules` says how you want your documents split, in your words.
+A string is a `doc_id`. To send a file, pass bytes, a `Blob`, or `{ path }`. Types are `{ name: description }`, a list of names, or a list of `{ name, description, identifier_key }`; they are optional. A document none of them fits gets the type `null`. `identifier_key` says what tells two documents of a type apart: two with different identifiers are always split, and each answers its `identifier`. `rules` says how you want your documents split, in your words.
 
-Every page is read. Splitting costs $0.005 a page ($5 for 1,000 pages), charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
+Every page is read. Splitting costs $0.005 a page ($5 for 1,000 pages), charged once the job completes; a job that fails is not charged. A file is sent with the job and read for it alone: it isn't kept as a document, and it is deleted 48 hours after the job ends. The job is deleted 7 days after it ends, or sooner with `deleteSplit(jobId)`; `persistResults: true` keeps it until you delete it, at no charge.
 
 `split()` waits up to `timeout`, one hour by default; 1,000 scanned pages take about 9 minutes. If it fails or does not end in time, `split()` rejects with a `PageIndexError` whose `details.job` holds the job. With `wait: false` it resolves with the job pending: `waitSplit(jobId)` or `getSplit(jobId)` reads it later.
 
@@ -244,7 +248,7 @@ console.log(job.result?.outline);
 //     Our Markets p.5
 ```
 
-To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF is deleted 48 hours after the job ends, and the job, with its outline, 7 days after, or sooner with `deleteOutline(jobId)`; `persistResults: true` keeps the job until you delete it, at no charge. The same PDF sent again with the same `tier` and `outlineStructure` within those 7 days gets the outline at once, free; `cache: false` makes it again.
+A string is a `doc_id`: the outline is the job's, and the document's own is not changed. To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF is deleted 48 hours after the job ends, and the job, with its outline, 7 days after, or sooner with `deleteOutline(jobId)`; `persistResults: true` keeps the job until you delete it, at no charge. The same PDF sent again, or the same document, with the same `tier` and `outlineStructure` within those 7 days gets the outline at once, free; `cache: false` makes it again.
 
 | Tier | What finds the headings | Flat | Hierarchical |
 | --- | --- | --- | --- |
