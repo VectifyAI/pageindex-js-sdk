@@ -1,6 +1,7 @@
 import type {
   DocumentFilter,
   DocumentTags,
+  GetDocumentMetadataResponse,
   MatchedDocument,
   SearchDocumentsResponse,
   SearchPagesResponse,
@@ -218,12 +219,14 @@ export class PageSearchClient {
    * Uploads a PDF to search. Its pages are stored and no outline is
    * built, so the upload is charged less than one that builds it;
    * `client.documents.api.buildOutline()` builds one later. Uploading the
-   * same file to the same place again returns the stored document.
+   * same file to the same place again returns the stored document. Once
+   * it has waited, it resolves to the document as `waitDocument()` gives
+   * it, with `doc_id`.
    */
   async upload(
     file: FileInput,
     options: PageSearchUploadOptions = {},
-  ): Promise<SubmitDocumentResponse> {
+  ): Promise<SubmitDocumentResponse & Partial<GetDocumentMetadataResponse>> {
     const api = this.documents.api;
     const collectionId = renamed(
       "upload",
@@ -239,11 +242,11 @@ export class PageSearchClient {
       index: false,
     });
     if (options.wait === false) return result;
-    await api.waitDocument(result.doc_id, {
+    const doc = await api.waitDocument(result.doc_id, {
       timeout: options.timeout ?? DEFAULT_UPLOAD_TIMEOUT,
       signal: options.signal,
     });
-    return { ...result, status: "completed" };
+    return { ...result, ...doc };
   }
 
   /**

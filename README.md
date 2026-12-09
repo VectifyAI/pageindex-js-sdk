@@ -62,9 +62,9 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `submitDocument(file, fileName, options?)` | Upload a document                               |
 | `waitDocument(docId, options?)`            | Wait until a document's processing is done      |
 | `getTree(docId, options?)`                 | Get tree structure and processing status        |
-| `buildOutline(docId, outlineStructure?)`   | Build a missing, flat or hierarchical outline   |
-| `getOutline(docId)`                        | Get the page count and outline headings         |
-| `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built        |
+| `buildOutline(docId, outlineStructure?, options?)` | Build a missing, flat or hierarchical outline, of a tier (`{ tier }`) |
+| `getOutline(docId, options?)`              | Get the page count and outline headings, as text for an LLM; `{ format: "json" }` gives them as a list |
+| `waitOutline(docId, outlineStructure?, options?)` | Wait until a document's outline is built, and get it as `getOutline()` does |
 | `getDocument(docId)`                       | Get document metadata                           |
 | `listDocuments(options?)`                  | List a folder's or a collection's documents (paginated) |
 | `deleteDocument(docId)`                    | Delete a document                               |
@@ -87,6 +87,9 @@ If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that varia
 | `getClassify(jobId)`                       | Get a classify job and its result               |
 | `createSplit(options)`                     | Start a split job on a document or a file       |
 | `getSplit(jobId)`                          | Get a split job and its documents               |
+| `createOutline(options)`                   | Start an outline job on a file                  |
+| `getOutlineJob(jobId, options?)`           | Get an outline job and its outline              |
+| `deleteOutlineJob(jobId)`                  | Delete an outline job that has ended            |
 | `chatCompletions(params)`                  | Chat with documents (streaming & non-streaming) |
 
 `submitDocument` takes `{ outlineStructure: "hierarchical" }` to build an outline whose headings are nested, each with its level, in place of the flat one; `waitOutline(docId, "hierarchical")` waits until it is built. It takes `{ index: false }` to store the pages and build no outline. Such an upload costs less. `buildOutline()` builds the outline later. With `index: false`, `extract` starts an extract job on the uploaded PDF, and the upload is not charged on its own.
@@ -222,6 +225,36 @@ A string is a `doc_id`. To upload a file, pass bytes, a `Blob`, or `{ path }`. T
 Every page is read. Splitting costs $0.005 a page ($5 for 1,000 pages), charged once the job completes; a file uploaded with the job is free, and kept as a document from then on. A job that fails is not charged, and leaves the file as a failed document until you delete it.
 
 `split()` waits up to `timeout`, one hour by default; 1,000 scanned pages take about 9 minutes. If it fails or does not end in time, `split()` rejects with a `PageIndexError` whose `details.job` holds the job. With `wait: false` it resolves with the job pending: `waitSplit(jobId)` or `getSplit(jobId)` reads it later.
+
+## Page Outline (`PageOutlineClient`)
+
+`PageOutlineClient` gives a PDF's outline, its headings in reading order, without keeping the PDF as a document. It has the cloud methods of the Python SDK's `PageOutlineClient`.
+
+```typescript
+import { PageOutlineClient } from '@pageindex/sdk';
+
+const outlines = new PageOutlineClient(); // Reads PAGEINDEX_API_KEY
+
+const job = await outlines.outline({ path: './annual-report.pdf' }, {
+  tier: 'pro',
+  outlineStructure: 'hierarchical',
+});
+console.log(job.result?.outline);
+// Our Company p.4
+//     Our Markets p.5
+```
+
+To send a file, pass bytes, a `Blob`, or `{ path }`. The PDF is deleted 48 hours after the job ends, and the job, with its outline, 7 days after, or sooner with `deleteOutline(jobId)`; `persistResults: true` keeps the job until you delete it, at no charge. The same PDF sent again with the same `tier` and `outlineStructure` within those 7 days gets the outline at once, free; `cache: false` makes it again.
+
+| Tier | What finds the headings | Flat | Hierarchical |
+| --- | --- | --- | --- |
+| `"lite"` | The PDF's text layer, read with no model; a scan has none and fails | $0.50 | — |
+| `"standard"` (default) | A model reading each page | $1 | $2 |
+| `"pro"` | Our most accurate model | $3 | $5 |
+
+Prices are per 1,000 pages, charged once the outline is made; a job that fails is free. `outlineStructure` is `"flat"` by default. The outline comes as lines of text, about half the tokens of the list, to give an LLM; `format: "json"` gives the list, each heading `{ title, level, page }`. With `wait: false`, `outline()` resolves with the job pending: `waitOutline(jobId)` or `getOutline(jobId)` reads it later.
+
+An uploaded document's outline takes the same tiers: `submitDocument(file, name, { tier: 'pro' })` or `buildOutline(docId, 'flat', { tier: 'pro' })`. An outline serves one of its tier or a lower one. A build replaces the document's outline and costs its price less what the document paid for that outline when it serves in that one's place, as pro flat does for standard flat ($2 per 1,000 pages), and its full price when not, as pro flat over standard hierarchical ($3).
 
 ## Chat API
 

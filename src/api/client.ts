@@ -1,7 +1,8 @@
 import { PageIndexError, type PageIndexErrorCode } from "../errors.js";
-import { sleep, warnStoredAs } from "../internal.js";
+import { outlineText, sleep, warnStoredAs } from "../internal.js";
 import { REST_RETRY, type RetryPolicy, fetchWithRetry } from "../retry.js";
 import type {
+  BuildOutlineOptions,
   BuildOutlineResponse,
   ChatCompletionChunk,
   ChatCompletionsParams,
@@ -14,14 +15,18 @@ import type {
   CreateExtractOptions,
   CreateFolderOptions,
   CreateFolderResponse,
+  CreateOutlineOptions,
   CreateSplitOptions,
   DeleteCollectionResponse,
   DeleteDocumentResponse,
   DeleteExtractResponse,
   DeleteFolderResponse,
+  DeleteOutlineResponse,
   ExtractJob,
   GetDocumentMetadataResponse,
+  GetOutlineOptions,
   GetOutlineResponse,
+  GetOutlineTextResponse,
   GetTreeOptions,
   GetTreeResponse,
   ListCollectionsResponse,
@@ -31,7 +36,9 @@ import type {
   ListExtractsResponse,
   ListFoldersOptions,
   ListFoldersResponse,
+  OutlineJob,
   OutlineStructure,
+  OutlineTier,
   SearchDocumentsOptions,
   SearchDocumentsResponse,
   SearchPagesOptions,
@@ -40,9 +47,11 @@ import type {
   SubmitDocumentOptions,
   SubmitDocumentResponse,
   WaitDocumentOptions,
+  WaitOutlineOptions,
 } from "./types.js";
 
 const DEFAULT_DOCUMENT_TIMEOUT = 1_800_000;
+const TIERS: OutlineTier[] = ["lite", "standard", "pro"];
 
 /** REST_RETRY without 5xx: a delete sends that again itself, to add up its counts. */
 const DELETE_RETRY: RetryPolicy = {
@@ -83,6 +92,9 @@ export class PageIndexApi {
     }
     if (options?.outlineStructure !== undefined) {
       formData.append("outline_structure", options.outlineStructure);
+    }
+    if (options?.tier !== undefined) {
+      formData.append("tier", options.tier);
     }
     const folderId =
       options?.folderId ??
@@ -170,20 +182,28 @@ export class PageIndexApi {
    * charged as an upload that builds it. With `outlineStructure`, starts building that outline
    * unless the document has it: `"flat"` lists the headings at one level, at $1 per 1,000 pages;
    * `"hierarchical"` nests them, each with its `level`, at $2, or $1 for a
-   * document with a flat outline. A hierarchical outline serves as the flat
-   * one. `waitOutline()` waits for the build: once `getOutline()`'s
-   * `index_status` is `"completed"`, its `result` is the outline, and its
-   * `outline_structure` tells whether it is the one asked for, since a build
-   * that fails keeps the outline the document had.
+   * document with a standard flat outline. A hierarchical outline serves as
+   * the flat one. `tier` picks what finds the headings (see `OutlineTier`); an
+   * outline serves one of its tier or a lower one. A build replaces the
+   * document's outline and costs its price less what the document paid for
+   * that outline when it serves in that one's place, as pro flat does for
+   * standard flat ($2 per 1,000 pages), and its full price when not, as pro
+   * flat over standard hierarchical ($3). `waitOutline()` waits for
+   * the build: once `getOutline()`'s `index_status` is `"completed"`, its
+   * `result` is the outline, and its `outline_structure` and `tier` tell
+   * whether it is the one asked for, since a build that fails keeps the
+   * outline the document had.
    */
   async buildOutline(
     docId: string,
     outlineStructure?: OutlineStructure,
+    options?: BuildOutlineOptions,
   ): Promise<BuildOutlineResponse> {
     const path = `/doc/${encodeURIComponent(docId)}/index`;
-    return outlineStructure
+    return outlineStructure || options?.tier
       ? this.requestJson<BuildOutlineResponse>("POST", path, {
           outline_structure: outlineStructure,
+          tier: options?.tier,
         })
       : this.request<BuildOutlineResponse>(path, { method: "POST" });
   }
@@ -198,15 +218,60 @@ export class PageIndexApi {
    * headings in reading order, or is `null` before it has an outline.
    * `outline_structure` tells which outline `result` is (`null` for a Flash
    * or v1 tree), and `index_status` whether a build is still going on.
+   * `result.outline` is the outline as lines of text, about half the tokens,
+   * to give an LLM; with `format: "json"`, the headings as a list.
    */
   async getOutline(
     docId: string,
-    signal?: AbortSignal,
-  ): Promise<GetOutlineResponse> {
-    return this.request<GetOutlineResponse>(
-      `/doc/${encodeURIComponent(docId)}/?type=outline`,
+    options: GetOutlineOptions & { format: "json" },
+  ): Promise<GetOutlineResponse>;
+  async getOutline(
+    docId: string,
+    options?: (GetOutlineOptions & { format?: "text" }) | AbortSignal,
+  ): Promise<GetOutlineTextResponse>;
+  async getOutline(
+    docId: string,
+    options?: GetOutlineOptions | AbortSignal,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse>;
+  async getOutline(
+    docId: string,
+    options?: GetOutlineOptions | AbortSignal,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
+    const {
+      format = "text",
+      outlineStructure,
+      signal,
+    } = options instanceof AbortSignal ? { signal: options } : (options ?? {});
+    const text =
+      format !== "json" && !outlineStructure
+        ? `&format=${encodeURIComponent(format)}`
+        : "";
+    const read = await this.request<GetOutlineResponse>(
+      `/doc/${encodeURIComponent(docId)}/?type=outline${text}`,
       { signal },
     );
+    if (!outlineStructure || !read.result) return read;
+    if (
+      outlineStructure === "hierarchical" &&
+      read.outline_structure === "flat"
+    ) {
+      throw new PageIndexError(
+        `Document '${docId}' has a flat outline. Build the hierarchical one with buildOutline(docId, "hierarchical").`,
+        "INVALID_INPUT",
+      );
+    }
+    const flat = outlineStructure === "flat";
+    const outline = flat
+      ? read.result.outline.map(({ title, page }) => ({ title, page }))
+      : read.result.outline;
+    return {
+      ...read,
+      outline_structure: outlineStructure,
+      result: {
+        ...read.result,
+        outline: format === "text" ? outlineText(outline, flat) : outline,
+      },
+    } as GetOutlineResponse;
   }
 
   /**
@@ -215,23 +280,44 @@ export class PageIndexApi {
    * `"failed"`), if the document has no outline and none is being built
    * (`"skipped"`), if the outline is not the `outlineStructure` asked for (a
    * build that fails keeps the outline the document had; a hierarchical one
-   * serves as the flat one), after three poll failures in a row, at once on a
-   * 401, 403 or 404, or if it is not done within `timeout` (it goes on in the
-   * cloud). Any other `index_status`, or none, is polled again.
+   * serves as the flat one) or below the `tier` asked for (standard, given
+   * an `outlineStructure` and no `tier`), after three poll
+   * failures in a row, at once on a 401, 403 or 404, or if it is not done
+   * within `timeout` (it goes on in the cloud). Any other `index_status`, or
+   * none, is polled again.
    */
   async waitOutline(
     docId: string,
+    outlineStructure: OutlineStructure | undefined,
+    options: WaitOutlineOptions & { format: "json" },
+  ): Promise<GetOutlineResponse>;
+  async waitOutline(
+    docId: string,
     outlineStructure?: OutlineStructure,
-    options?: WaitDocumentOptions,
-  ): Promise<GetOutlineResponse> {
+    options?: WaitOutlineOptions & { format?: "text" },
+  ): Promise<GetOutlineTextResponse>;
+  async waitOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+    options?: WaitOutlineOptions,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse>;
+  async waitOutline(
+    docId: string,
+    outlineStructure?: OutlineStructure,
+    options?: WaitOutlineOptions,
+  ): Promise<GetOutlineResponse | GetOutlineTextResponse> {
     const timeout = options?.timeout ?? DEFAULT_DOCUMENT_TIMEOUT;
     const deadline = Date.now() + timeout;
+    const signal = options?.signal;
     let interval = 2000;
     let pollFailures = 0;
     while (true) {
-      let read: GetOutlineResponse | undefined;
+      let read: GetOutlineResponse | GetOutlineTextResponse | undefined;
       try {
-        read = await this.getOutline(docId, options?.signal);
+        read =
+          options?.format === "json"
+            ? await this.getOutline(docId, { format: "json", signal })
+            : await this.getOutline(docId, { signal });
         pollFailures = 0;
       } catch (error) {
         if (options?.signal?.aborted) throw error;
@@ -261,6 +347,17 @@ export class PageIndexApi {
         ) {
           throw new PageIndexError(
             `The document's outline is ${built ?? "not a flat or hierarchical one"}, not ${outlineStructure} (doc_id: ${docId}). A build of the ${outlineStructure} outline failed and kept the outline the document had, or none was started: buildOutline() starts one.`,
+            "INTERNAL_ERROR",
+          );
+        }
+        const tier =
+          options?.tier ?? (outlineStructure ? "standard" : undefined);
+        if (
+          tier &&
+          (!read.tier || TIERS.indexOf(read.tier) < TIERS.indexOf(tier))
+        ) {
+          throw new PageIndexError(
+            `The document's outline is of tier ${read.tier ?? "none"}, not ${tier} (doc_id: ${docId}). A build of the ${tier} outline failed and kept the outline the document had, or none was started: buildOutline() starts one.`,
             "INTERNAL_ERROR",
           );
         }
@@ -676,6 +773,69 @@ export class PageIndexApi {
     return this.request<SplitJob>(`/split/${encodeURIComponent(jobId)}/`, {
       signal,
     });
+  }
+
+  /**
+   * Starts an outline job on a PDF sent with it, which is not kept as a
+   * document. The PDF is deleted 48 hours after the job ends, and the job,
+   * with its outline, 7 days after, unless `persistResults` keeps it; a job
+   * that fails is free.
+   */
+  async createOutline(options: CreateOutlineOptions): Promise<OutlineJob> {
+    const formData = new FormData();
+    if (options.outlineStructure !== undefined) {
+      formData.append("outline_structure", options.outlineStructure);
+    }
+    if (options.tier !== undefined) {
+      formData.append("tier", options.tier);
+    }
+    if (options.cache === false) {
+      formData.append("cache", "false");
+    }
+    if (options.persistResults === true) {
+      formData.append("persist_results", "true");
+    }
+    formData.append("file", options.file, options.fileName ?? "document.pdf");
+    return this.request<OutlineJob>("/outline/", {
+      method: "POST",
+      body: formData,
+      signal: options.signal,
+    });
+  }
+
+  /**
+   * An outline job, with its outline once it is completed: as lines of text,
+   * as `getOutline()` gives them, or with `format: "json"` as a list.
+   */
+  async getOutlineJob(
+    jobId: string,
+    options: { format: "json"; signal?: AbortSignal },
+  ): Promise<OutlineJob>;
+  async getOutlineJob(
+    jobId: string,
+    options?: { format?: "text"; signal?: AbortSignal },
+  ): Promise<OutlineJob<string>>;
+  async getOutlineJob(
+    jobId: string,
+    options?: { format?: "json" | "text"; signal?: AbortSignal },
+  ): Promise<OutlineJob | OutlineJob<string>>;
+  async getOutlineJob(
+    jobId: string,
+    options?: { format?: "json" | "text"; signal?: AbortSignal },
+  ): Promise<OutlineJob | OutlineJob<string>> {
+    const text = options?.format === "json" ? "" : "?format=text";
+    return this.request<OutlineJob>(
+      `/outline/${encodeURIComponent(jobId)}/${text}`,
+      { signal: options?.signal },
+    );
+  }
+
+  /** Deletes an outline job that has ended, and its outline. */
+  async deleteOutlineJob(jobId: string): Promise<DeleteOutlineResponse> {
+    return this.request<DeleteOutlineResponse>(
+      `/outline/${encodeURIComponent(jobId)}/`,
+      { method: "DELETE" },
+    );
   }
 
   async chatCompletions(

@@ -55,6 +55,33 @@ export async function readFileInput(
 }
 
 /**
+ * An outline as lines of text, as the server writes it for `format: "text"`:
+ * flat, a line a page, as `p.5 Our Markets|Data Center`; otherwise a line a
+ * heading, four spaces of indent a level below 1 and its page after it, as
+ * `Our Company p.4`.
+ */
+export function outlineText(
+  outline: Array<{ title: string; level?: number; page: number }>,
+  flat: boolean,
+): string {
+  const title = (h: { title: string }) =>
+    h.title.split(/\s+/).filter(Boolean).join(" ");
+  if (!flat) {
+    return outline
+      .map((h) => `${"    ".repeat((h.level ?? 1) - 1)}${title(h)} p.${h.page}`)
+      .join("\n");
+  }
+  const lines: string[] = [];
+  let page: number | undefined;
+  for (const h of outline) {
+    if (h.page === page) lines[lines.length - 1] += `|${title(h)}`;
+    else lines.push(`p.${h.page} ${title(h)}`);
+    page = h.page;
+  }
+  return lines.join("\n");
+}
+
+/**
  * `value`, or the one passed under an earlier name of the option `name`,
  * which still works. Both at once are refused.
  */

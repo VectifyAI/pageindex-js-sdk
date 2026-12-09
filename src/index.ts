@@ -35,5 +35,10 @@ export type {
   SplitTypes,
   WaitSplitOptions,
 } from "./page-split.js";
+export { PageOutlineClient } from "./page-outline.js";
+export type {
+  PageOutlineOptions,
+  WaitOutlineJobOptions,
+} from "./page-outline.js";
 export type { ProductClientConfig } from "./product-client.js";
 export type { FileInput } from "./internal.js";
