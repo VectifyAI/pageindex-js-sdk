@@ -216,19 +216,18 @@ describe("PageSplitClient folders and job reads", () => {
   const pending = { id: "spl_1", status: "pending", doc_id: "pi-1" };
   const failed = [500, { detail: "Server error." }];
 
-  it("warns that collection and folderId are no longer used, and sends neither", async () => {
+  it("warns that collection is no longer used, and does not send it", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
       const sent = replies(pending, pending);
       await client().split(pdf, ["Form 1040"], {
-        folderId: "f-1",
         collection: "Returns",
         wait: false,
       });
       await client().split(pdf, ["Form 1040"], { wait: false });
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toMatch(
-        "split(): collection and folderId are no longer used",
+        "split(): collection is no longer used",
       );
       expect(sent.map((r) => [r.method, r.path])).toEqual([
         ["POST", "/split/"],

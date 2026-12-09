@@ -39,8 +39,11 @@ export interface PageOutlineOptions {
   /**
    * Resolve with the job once it is completed (default), up to `timeout`.
    * Rejects if it failed or is not done in time (it goes on running); read
-   * such a job with `getOutline()`. `false` resolves with the job pending,
-   * or completed with an outline made before.
+   * such a job with `getOutline()`. Each rejects with
+   * `INTERNAL_ERROR`, and `details.job` is the job as last read: its `status`
+   * tells why.
+   * `false` resolves with the job pending, or completed with an outline made
+   * before.
    */
   wait?: boolean;
   /**

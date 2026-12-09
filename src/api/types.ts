@@ -483,18 +483,24 @@ export interface ExtractJob<T = unknown> {
 }
 
 /** What a job reads: `docId` or `file`, one of the two. */
-export interface JobSource {
-  /** An uploaded document whose pages are ready. */
-  docId?: string;
-  /**
-   * A PDF, read for the job alone and not kept as a document: it is deleted
-   * 48 hours after the job ends.
-   */
-  file?: Blob;
-  fileName?: string;
-}
+export type JobSource =
+  | {
+      /** An uploaded document whose pages are ready. */
+      docId: string;
+      file?: never;
+      fileName?: never;
+    }
+  | {
+      /**
+       * A PDF, read for the job alone and not kept as a document: it is
+       * deleted 48 hours after the job ends.
+       */
+      file: Blob;
+      fileName?: string;
+      docId?: never;
+    };
 
-export interface CreateExtractOptions extends JobSource {
+export type CreateExtractOptions = JobSource & {
   configuration: ExtractConfiguration;
   /**
    * `true` keeps the job, with its result, until it is deleted, at no
@@ -502,7 +508,7 @@ export interface CreateExtractOptions extends JobSource {
    */
   persistResults?: boolean;
   signal?: AbortSignal;
-}
+};
 
 export interface ListExtractsOptions {
   /** 1 to 100. Default: 20. */
@@ -550,7 +556,7 @@ export interface OutlineJob<Outline = OutlineHeading[]> {
   error_message?: string;
 }
 
-export interface CreateOutlineOptions extends JobSource {
+export type CreateOutlineOptions = JobSource & {
   /** Default: `"flat"`. */
   outlineStructure?: OutlineStructure;
   /** Default: `"standard"`. */
@@ -569,7 +575,7 @@ export interface CreateOutlineOptions extends JobSource {
    */
   persistResults?: boolean;
   signal?: AbortSignal;
-}
+};
 
 export interface DeleteOutlineResponse {
   id: string;
@@ -634,7 +640,7 @@ export interface ClassifyJob {
   finished_at?: string;
 }
 
-export interface CreateClassifyOptions extends JobSource {
+export type CreateClassifyOptions = JobSource & {
   configuration: ClassifyConfiguration;
   /**
    * `true` keeps the job, with its result, until it is deleted, at no
@@ -642,7 +648,7 @@ export interface CreateClassifyOptions extends JobSource {
    */
   persistResults?: boolean;
   signal?: AbortSignal;
-}
+};
 
 export interface DeleteClassifyResponse {
   id: string;
@@ -702,7 +708,7 @@ export interface SplitJob {
   finished_at?: string;
 }
 
-export interface CreateSplitOptions extends JobSource {
+export type CreateSplitOptions = JobSource & {
   configuration: SplitConfiguration;
   /**
    * `true` keeps the job, with its result, until it is deleted, at no
@@ -710,7 +716,7 @@ export interface CreateSplitOptions extends JobSource {
    */
   persistResults?: boolean;
   signal?: AbortSignal;
-}
+};
 
 export interface DeleteSplitResponse {
   id: string;

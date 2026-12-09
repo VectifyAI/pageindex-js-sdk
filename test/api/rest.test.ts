@@ -557,19 +557,20 @@ describe("pageImage", () => {
     ]);
   });
 
-  it("refuses a page with no image URL as NOT_FOUND", async () => {
+  it("rejects a page with no URL, which the server gives when signing fails, as SERVICE_UNAVAILABLE", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn(async () => Response.json({ images: [{ page: 99, url: null }] })),
+      vi.fn(async () => Response.json({ images: [{ page: 3, url: null }] })),
     );
 
-    await expect(api().pageImage("pi-1", 99)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-      statusCode: 404,
-    });
-    await expect(api().getPageImage("pi-1", 99)).rejects.toMatchObject({
-      code: "NOT_FOUND",
-    });
+    for (const call of [
+      api().pageImage("pi-1", 3),
+      api().getPageImage("pi-1", 3),
+    ]) {
+      const error = await call.catch((caught: unknown) => caught);
+      expect(error).toMatchObject({ code: "SERVICE_UNAVAILABLE" });
+      expect((error as PageIndexError).statusCode).toBeUndefined();
+    }
   });
 
   it("gives the page's URL with getPageImage()", async () => {

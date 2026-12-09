@@ -49,8 +49,10 @@ export interface PageExtractOptions {
   /**
    * Resolve with the job once it is completed (default), up to `timeout`.
    * Rejects if it failed or was cancelled, or is not done in time; it goes on
-   * running, so read it with `getExtract()`. `false` resolves with the job
-   * pending once it starts.
+   * running, so read it with `getExtract()`. Each rejects with
+   * `INTERNAL_ERROR`, and `details.job` is the job as last read: its `status`
+   * tells why.
+   * `false` resolves with the job pending once it starts.
    */
   wait?: boolean;
   /**
@@ -72,8 +74,6 @@ export interface PageExtractOptions {
    * `PageSearchClient.upload()` and pass its `doc_id`.
    */
   collection?: string | null;
-  /** @deprecated No longer used, with a warning, as `collection`. */
-  folderId?: string;
   signal?: AbortSignal;
 }
 

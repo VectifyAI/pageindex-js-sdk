@@ -320,7 +320,7 @@ describe("PageExtractClient pages, folders and job reads", () => {
     expect(sent).toEqual([]);
   });
 
-  it("warns that collection and folderId are no longer used, and sends neither", async () => {
+  it("warns that collection is no longer used, and does not send it", async () => {
     const warn = vi.spyOn(process, "emitWarning").mockImplementation(() => {});
     try {
       const sent = serve(() => [202, { id: "ext_1", status: "pending" }]);
@@ -329,18 +329,17 @@ describe("PageExtractClient pages, folders and job reads", () => {
       for (const placed of [
         { collection: "Invoices" },
         { collection: null },
-        { folderId: "f-1" },
-        { collection: "Invoices", folderId: "f-1" },
+        { collection: "Receipts" },
       ]) {
         await client().extract(pdf, object, { ...placed, wait: false });
       }
       // collection: null is no placement; the others warn once in a process.
       expect(warn).toHaveBeenCalledTimes(1);
       expect(warn.mock.calls[0]?.[0]).toMatch(
-        "extract(): collection and folderId are no longer used",
+        "extract(): collection is no longer used",
       );
       expect(warn.mock.calls[0]?.[0]).toMatch("getCollectionId(name)");
-      expect(sent.map((r) => r.path)).toEqual(Array(5).fill("/extract/"));
+      expect(sent.map((r) => r.path)).toEqual(Array(4).fill("/extract/"));
       expect(
         sent.some((r) => r.form?.collection_id ?? r.form?.folder_id),
       ).toBe(false);

@@ -37,8 +37,10 @@ export interface PageSplitOptions {
   /**
    * Resolve with the job once it is completed (default), up to `timeout`.
    * Rejects if it failed or is not done in time (it goes on running); read
-   * such a job with `getSplit()`. `false` resolves with the job pending once
-   * it starts.
+   * such a job with `getSplit()`. Each rejects with
+   * `INTERNAL_ERROR`, and `details.job` is the job as last read: its `status`
+   * tells why.
+   * `false` resolves with the job pending once it starts.
    */
   wait?: boolean;
   /**
@@ -60,8 +62,6 @@ export interface PageSplitOptions {
    * `PageSearchClient.upload()` and pass its `doc_id`.
    */
   collection?: string | null;
-  /** @deprecated No longer used, with a warning, as `collection`. */
-  folderId?: string;
   signal?: AbortSignal;
 }
 
