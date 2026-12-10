@@ -80,6 +80,31 @@ describe("chatCompletions streaming", () => {
     expect(chunks[1]?.choices[0]?.delta.content).toBe(" world");
   });
 
+  it("closes the response when the caller stops early", async () => {
+    const event = `data: ${JSON.stringify({
+      choices: [{ index: 0, delta: { content: "A" }, finish_reason: null }],
+    })}\n\n`;
+    let cancelled = false;
+    const endless = new ReadableStream<Uint8Array>({
+      pull(controller) {
+        controller.enqueue(new TextEncoder().encode(event));
+      },
+      cancel() {
+        cancelled = true;
+      },
+    });
+    const api = createApi(mockFetch(200, endless));
+
+    for await (const _ of await api.chatCompletions({
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    })) {
+      break;
+    }
+
+    expect(cancelled).toBe(true);
+  });
+
   it("terminates on [DONE]", async () => {
     const chunk1 = JSON.stringify({
       choices: [{ index: 0, delta: { content: "A" }, finish_reason: null }],

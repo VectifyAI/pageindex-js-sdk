@@ -284,6 +284,75 @@ describe("PageSearchClient.search", () => {
     ]);
   });
 
+  it("files a document denied as failed, and rejects past the plan's limit or on a network failure part-way", async () => {
+    const judged = documentsFound(
+      [foundDocument("a", 0.9), foundDocument("b", 0.8)],
+      [],
+    );
+
+    serve((request) => {
+      if (request.path === "/docs/search/") return judged;
+      if (request.path.startsWith("/doc/b/")) {
+        throw new TypeError("fetch failed");
+      }
+      return pagesFound(request);
+    });
+    const lost = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(lost).toBeInstanceOf(TypeError);
+
+    // One document the key may not read: that document's failure alone.
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [403, { detail: "Access denied." }]
+          : pagesFound(request),
+    );
+    const denied = await client().search(["q1", "q2"]);
+    expect(denied.failed_documents).toEqual(["x", "b"]);
+
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [
+              403,
+              {
+                error: {
+                  type: "permission_error",
+                  code: "page_limit_reached",
+                  message: "Page limit reached.",
+                },
+              },
+            ]
+          : pagesFound(request),
+    );
+    const pastLimit = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(pastLimit.code).toBe("PLAN_REQUIRED");
+  });
+
+  it("takes a null ID from JS as none, and keeps to the folder scope", async () => {
+    const sent = serve(() => documentsFound([], []));
+    const scoped = new PageSearchClient({
+      client: new PageIndexClient({
+        apiKey: "k",
+        apiUrl: "https://api.test",
+        folderScope: "f-scope",
+      }),
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: null from JS on purpose
+    await scoped.search("q1", { document: null } as any);
+    expect(sent[0]?.json).toEqual({
+      questions: ["q1"],
+      folder_id: "f-scope",
+      recursive: false,
+    });
+  });
+
   it("refuses options that do not go together, and sends nothing", async () => {
     const sent = serve(() => ({}));
     const refused = [

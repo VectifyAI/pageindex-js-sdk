@@ -457,8 +457,16 @@ export class PageSearchClient {
           signal: options.signal,
         })
         .catch((error: unknown) => {
-          // Out of credits part-way: never an answer with documents missing.
-          if (!(error instanceof PageIndexError) || error.statusCode === 402) {
+          // Out of credits, past the plan's limit, the key refused, or a
+          // failure not understood (the network's) part-way: never an answer
+          // with documents missing. Only the API's answer for this document
+          // alone (not ready, gone, denied, down) is this document's.
+          if (
+            !(error instanceof PageIndexError) ||
+            [401, 402].includes(error.statusCode ?? 0) ||
+            error.code === "PLAN_REQUIRED" ||
+            error.code === "SUBSCRIPTION_REQUIRED"
+          ) {
             throw error;
           }
           return error;

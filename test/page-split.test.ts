@@ -170,6 +170,7 @@ describe("PageSplitClient.split", () => {
   it.each([
     ["one type written as types by name", { name: "Schedule K-1" }],
     ["a type field among the names", { invoice: null, identifier: "x" }],
+    ["options in place of types", { rules: "Keep each form with its return." }],
     ["101 types", Array.from({ length: 101 }, (_, i) => `t${i}`)],
     ["a null type in a list", ["invoice", null]],
     ["a type with an empty name", [{ name: " " }]],
