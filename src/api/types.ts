@@ -27,6 +27,8 @@ export interface SubmitDocumentOptions {
   outlineStructure?: OutlineStructure;
   /** What finds the outline's headings: see `OutlineTier`. Default: `"standard"`. */
   tier?: OutlineTier;
+  /** Aborts the upload. */
+  signal?: AbortSignal;
 }
 
 export interface SubmitDocumentResponse {
@@ -291,6 +293,10 @@ export interface ChatCompletionChunk {
     tool_name?: string;
     [key: string]: unknown;
   };
+  /** On the last events of an answer; their `choices` is empty or has no content. */
+  usage?: ChatCompletionsResponse["usage"];
+  /** With `enable_citations`, on an event of its own after the answer. */
+  citations?: Array<Record<string, unknown>>;
 }
 
 export interface Collection {

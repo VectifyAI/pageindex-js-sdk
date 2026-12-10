@@ -105,6 +105,59 @@ describe("chatCompletions streaming", () => {
     expect(cancelled).toBe(true);
   });
 
+  it("gives the usage and citations events an empty choices, and throws on an error event", async () => {
+    const text = JSON.stringify({
+      choices: [{ index: 0, delta: { content: "Hi" }, finish_reason: null }],
+    });
+    const usage = { prompt_tokens: 1, completion_tokens: 2, total_tokens: 3 };
+    const api = createApi(
+      mockFetch(
+        200,
+        makeSSEStream([
+          `data: ${text}`,
+          `data: ${JSON.stringify({ id: "c", object: "chat.completion.chunk", usage })}`,
+          `data: ${JSON.stringify({ object: "chat.completion.citations", citations: [{ doc: "a" }] })}`,
+          "data: [DONE]",
+        ]),
+      ),
+    );
+    const stream = await api.chatCompletions({
+      messages: [{ role: "user", content: "hi" }],
+      stream: true,
+    });
+    let answer = "";
+    const chunks: ChatCompletionChunk[] = [];
+    for await (const chunk of stream) {
+      // The README's loop.
+      answer += chunk.choices[0]?.delta?.content ?? "";
+      chunks.push(chunk);
+    }
+    expect(answer).toBe("Hi");
+    expect(chunks[1]?.usage).toEqual(usage);
+    expect(chunks[2]?.citations).toEqual([{ doc: "a" }]);
+
+    // A failure part-way: no [DONE], an error event.
+    const failing = createApi(
+      mockFetch(
+        200,
+        makeSSEStream([
+          `data: ${text}`,
+          `data: ${JSON.stringify({ error: { message: "model down", type: "internal_error" } })}`,
+        ]),
+      ),
+    );
+    const read = async () => {
+      for await (const _ of await failing.chatCompletions({
+        messages: [{ role: "user", content: "hi" }],
+        stream: true,
+      })) {
+      }
+    };
+    const error = await read().catch((e) => e);
+    expect(error).toBeInstanceOf(PageIndexError);
+    expect(error.message).toBe("model down");
+  });
+
   it("terminates on [DONE]", async () => {
     const chunk1 = JSON.stringify({
       choices: [{ index: 0, delta: { content: "A" }, finish_reason: null }],
