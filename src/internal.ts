@@ -98,9 +98,10 @@ export function renamed<T>(
   value: T | undefined,
   earlier: Record<string, T | undefined>,
 ): T | undefined {
-  let given = value;
+  // null is not given: from JS it would otherwise be sent, and lift the folder scope.
+  let given = value ?? undefined;
   for (const [old, passed] of Object.entries(earlier)) {
-    if (passed === undefined) continue;
+    if (passed == null) continue;
     if (given !== undefined) {
       throw new PageIndexError(
         `${method} takes ${name} once: ${old} is its earlier name.`,

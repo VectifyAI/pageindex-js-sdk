@@ -72,12 +72,20 @@ export interface PageIndexApiConfig {
 export class PageIndexApi {
   private readonly baseUrl: string;
   private readonly apiKey: string;
-  private readonly folderScope?: string;
+  private folderScope?: string;
 
   constructor(config: PageIndexApiConfig) {
     this.baseUrl = config.apiUrl.replace(/\/$/, "");
     this.apiKey = config.apiKey;
     this.folderScope = config.folderScope;
+  }
+
+  /**
+   * The folder uploads, listings and document searches default to from now
+   * on, as `folderScope` is. Calls by ID and folder calls are not kept to it.
+   */
+  setFolderScope(scope: string | undefined): void {
+    this.folderScope = scope;
   }
 
   async submitDocument(
@@ -101,12 +109,12 @@ export class PageIndexApi {
       formData.append("tier", options.tier);
     }
     const folderId =
-      options?.folderId ??
-      (options?.collectionId === undefined ? this.folderScope : undefined);
+      options?.folderId ||
+      (options?.collectionId ? undefined : this.folderScope);
     if (folderId) {
       formData.append("folder_id", folderId);
     }
-    if (options?.collectionId !== undefined) {
+    if (options?.collectionId) {
       formData.append("collection_id", options.collectionId);
     }
     if (options?.metadata !== undefined) {
@@ -115,6 +123,7 @@ export class PageIndexApi {
     const result = await this.requestMultipart<SubmitDocumentResponse>(
       "/doc/",
       formData,
+      options?.signal,
     );
     warnStoredAs(fileName, result.name);
     return result;
@@ -171,7 +180,7 @@ export class PageIndexApi {
           "INTERNAL_ERROR",
         );
       }
-      await sleep(interval, options?.signal);
+      await sleep(Math.min(interval, deadline - Date.now()), options?.signal);
       interval = Math.min(interval * 1.5, 15_000);
     }
   }
@@ -382,7 +391,7 @@ export class PageIndexApi {
           "INTERNAL_ERROR",
         );
       }
-      await sleep(interval, options?.signal);
+      await sleep(Math.min(interval, deadline - Date.now()), options?.signal);
       interval = Math.min(interval * 1.5, 15_000);
     }
   }
@@ -421,12 +430,12 @@ export class PageIndexApi {
       params.set("offset", String(options.offset));
     }
     const folderId =
-      options?.folderId ??
-      (options?.collectionId === undefined ? this.folderScope : undefined);
+      options?.folderId ||
+      (options?.collectionId ? undefined : this.folderScope);
     if (folderId) {
       params.set("folder_id", folderId);
     }
-    if (options?.collectionId !== undefined) {
+    if (options?.collectionId) {
       params.set("collection_id", options.collectionId);
     }
     if (options?.metadataFilter !== undefined) {
@@ -651,11 +660,10 @@ export class PageIndexApi {
       {
         questions: options.questions,
         document_ids: options.documentIds,
-        collection_id: options.collectionId,
+        collection_id: options.collectionId || undefined,
         folder_id:
-          options.folderId ??
-          (options.documentIds === undefined &&
-          options.collectionId === undefined
+          options.folderId ||
+          (options.documentIds == null && !options.collectionId
             ? this.folderScope
             : undefined),
         recursive: options.recursive ?? false,
@@ -948,12 +956,14 @@ export class PageIndexApi {
   private async requestMultipart<T>(
     path: string,
     formData: FormData,
+    signal?: AbortSignal,
   ): Promise<T> {
     const url = `${this.baseUrl}${path}`;
     const response = await fetchWithRetry(url, {
       method: "POST",
       headers: { api_key: this.apiKey },
       body: formData,
+      signal,
     });
     return this.handleResponse<T>(response);
   }
@@ -1009,10 +1019,21 @@ export class PageIndexApi {
           if (!trimmed || !trimmed.startsWith("data: ")) continue;
           const data = trimmed.slice(6);
           if (data === "[DONE]") return;
-          yield JSON.parse(data) as ChatCompletionChunk;
+          const chunk = JSON.parse(data);
+          // A failure part-way comes as { error }, with no [DONE].
+          if (chunk.error) {
+            throw new PageIndexError(
+              messageOf(chunk.error) ?? "The streamed answer failed.",
+              "INTERNAL_ERROR",
+            );
+          }
+          // The usage and citations events have no choices.
+          yield { choices: [], ...chunk } as ChatCompletionChunk;
         }
       }
     } finally {
+      // Left early (break, throw): close the response, or the server goes on.
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }

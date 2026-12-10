@@ -49,7 +49,7 @@ for await (const chunk of stream) {
 const client = new PageIndexClient({
   apiKey: 'YOUR_API_KEY', // Default: the PAGEINDEX_API_KEY environment variable
   apiUrl: 'https://...', // Default: https://api.pageindex.ai
-  folderScope: 'folder-id', // Restrict all operations to a folder
+  folderScope: 'folder-id', // Keeps MCP tools to a folder; client.api uploads, listings and searches default to it
 });
 ```
 

@@ -240,6 +240,7 @@ export class PageSearchClient {
       folderId: options.folderId,
       metadata: options.metadata,
       index: false,
+      signal: options.signal,
     });
     if (options.wait === false) return result;
     const doc = await api.waitDocument(result.doc_id, {
@@ -457,8 +458,17 @@ export class PageSearchClient {
           signal: options.signal,
         })
         .catch((error: unknown) => {
-          // Out of credits part-way: never an answer with documents missing.
-          if (!(error instanceof PageIndexError) || error.statusCode === 402) {
+          // Out of credits, past the plan's limit or the account's rate limit,
+          // the key refused, or a failure not understood (the network's)
+          // part-way: never an answer with documents missing. Only the API's
+          // answer for this document alone (not ready, gone, denied, down) is
+          // this document's.
+          if (
+            !(error instanceof PageIndexError) ||
+            [401, 402, 429].includes(error.statusCode ?? 0) ||
+            error.code === "PLAN_REQUIRED" ||
+            error.code === "SUBSCRIPTION_REQUIRED"
+          ) {
             throw error;
           }
           return error;

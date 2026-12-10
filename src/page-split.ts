@@ -19,6 +19,16 @@ export const PAGE_SPLIT_COLLECTION = "Page Split";
 const DEFAULT_TIMEOUT = 3_600_000;
 const POLL_INTERVAL = 1000;
 const TYPE_FIELDS = ["name", "description", "identifier_key", "identifier"];
+// The keys of PageSplitOptions: in place of types, they would be sent as types.
+const OPTION_NAMES = [
+  "rules",
+  "wait",
+  "timeout",
+  "persistResults",
+  "fileName",
+  "collection",
+  "signal",
+];
 const MAX_TYPES = 100;
 
 /**
@@ -239,6 +249,15 @@ function configurationOf(
       if (Object.keys(listed).some((key) => TYPE_FIELDS.includes(key))) {
         throw new PageIndexError(
           'types { name: ... } could be one type or types named "name", "description", "identifier_key" or "identifier": pass one type in a list, [{ name: ..., identifier_key: ... }], and a type with such a name as [{ name: "name", description: ... }].',
+          "INVALID_INPUT",
+        );
+      }
+      const option = Object.keys(listed).find((key) =>
+        OPTION_NAMES.includes(key),
+      );
+      if (option) {
+        throw new PageIndexError(
+          `types has ${option}, an option of split(): pass options third, split(document, null, { ${option}: ... }), and a type of that name as [{ name: "${option}", description: ... }].`,
           "INVALID_INPUT",
         );
       }
