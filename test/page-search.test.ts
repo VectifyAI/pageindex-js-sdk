@@ -265,6 +265,20 @@ describe("PageSearchClient.search", () => {
     expect(outOfCredits).toBeInstanceOf(PageIndexError);
     expect(outOfCredits.statusCode).toBe(402);
 
+    // Past the account's rate limit part-way: the same.
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [429, { detail: "Rate limit exceeded." }]
+          : pagesFound(request),
+    );
+    const limited = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(limited).toBeInstanceOf(PageIndexError);
+    expect(limited.statusCode).toBe(429);
+
     // No document's pages could be searched.
     serve((request) =>
       request.path === "/docs/search/" ? judged : [503, { detail: "try again" }],
@@ -428,6 +442,20 @@ describe("PageSearchClient", () => {
         wait: false,
       }),
     ).resolves.toEqual({ doc_id: "pi-1", name: "report.pdf" });
+  });
+
+  it("aborts the upload itself with its signal", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return new Response(JSON.stringify({ doc_id: "pi-1" }));
+      }),
+    );
+    const signal = new AbortController().signal;
+    await client().upload(new Uint8Array([1]), { signal, wait: false });
+    expect(signals).toEqual([signal]);
   });
 
   it("works through a PageIndexClient, and refuses a key beside it", () => {

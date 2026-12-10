@@ -275,6 +275,14 @@ export async function startJob<J>(
     timeout: Math.max(0, deadline - Date.now()),
     signal: options.signal,
   });
+  // Ready only at the timeout: a job started now would be charged, then
+  // rejected as still pending.
+  if (Date.now() >= deadline) {
+    throw new PageIndexError(
+      `The document was ready only after the timeout (doc_id: ${document}): no job was started.`,
+      "INTERNAL_ERROR",
+    );
+  }
   return create({ docId: document });
 }
 
