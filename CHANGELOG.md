@@ -1,3 +1,10 @@
+## [0.17.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.0...v0.17.1) (2026-12-10)
+
+
+### Bug Fixes
+
+* Page API fixes from the review of [#27](https://github.com/VectifyAI/pageindex-js-sdk/issues/27) ([#28](https://github.com/VectifyAI/pageindex-js-sdk/issues/28)) ([0debf60](https://github.com/VectifyAI/pageindex-js-sdk/commit/0debf602657295e41c33788b825e8f61149f587c))
+
 # [0.17.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.16.0...v0.17.0) (2026-12-09)
 
 
