@@ -1,3 +1,10 @@
+## [0.17.2](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.1...v0.17.2) (2026-12-10)
+
+
+### Bug Fixes
+
+* an empty folderId or collectionId rejects, as in the Python SDK ([#29](https://github.com/VectifyAI/pageindex-js-sdk/issues/29)) ([afe23c5](https://github.com/VectifyAI/pageindex-js-sdk/commit/afe23c5182eb244440432b83df246516dfd97b82)), closes [VectifyAI/PageIndex#758](https://github.com/VectifyAI/PageIndex/issues/758) [VectifyAI/PageIndex#760](https://github.com/VectifyAI/PageIndex/issues/760)
+
 ## [0.17.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.0...v0.17.1) (2026-12-10)
 
 
