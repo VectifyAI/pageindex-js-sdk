@@ -72,12 +72,17 @@ export interface PageIndexApiConfig {
 export class PageIndexApi {
   private readonly baseUrl: string;
   private readonly apiKey: string;
-  private readonly folderScope?: string;
+  private folderScope?: string;
 
   constructor(config: PageIndexApiConfig) {
     this.baseUrl = config.apiUrl.replace(/\/$/, "");
     this.apiKey = config.apiKey;
     this.folderScope = config.folderScope;
+  }
+
+  /** The folder every call is kept to from now on, as `folderScope` is. */
+  setFolderScope(scope: string | undefined): void {
+    this.folderScope = scope;
   }
 
   async submitDocument(
@@ -102,11 +107,11 @@ export class PageIndexApi {
     }
     const folderId =
       options?.folderId ??
-      (options?.collectionId === undefined ? this.folderScope : undefined);
+      (options?.collectionId == null ? this.folderScope : undefined);
     if (folderId) {
       formData.append("folder_id", folderId);
     }
-    if (options?.collectionId !== undefined) {
+    if (options?.collectionId != null) {
       formData.append("collection_id", options.collectionId);
     }
     if (options?.metadata !== undefined) {
@@ -422,11 +427,11 @@ export class PageIndexApi {
     }
     const folderId =
       options?.folderId ??
-      (options?.collectionId === undefined ? this.folderScope : undefined);
+      (options?.collectionId == null ? this.folderScope : undefined);
     if (folderId) {
       params.set("folder_id", folderId);
     }
-    if (options?.collectionId !== undefined) {
+    if (options?.collectionId != null) {
       params.set("collection_id", options.collectionId);
     }
     if (options?.metadataFilter !== undefined) {
@@ -654,8 +659,7 @@ export class PageIndexApi {
         collection_id: options.collectionId,
         folder_id:
           options.folderId ??
-          (options.documentIds === undefined &&
-          options.collectionId === undefined
+          (options.documentIds == null && options.collectionId == null
             ? this.folderScope
             : undefined),
         recursive: options.recursive ?? false,
@@ -1013,6 +1017,8 @@ export class PageIndexApi {
         }
       }
     } finally {
+      // Left early (break, throw): close the response, or the server goes on.
+      await reader.cancel().catch(() => {});
       reader.releaseLock();
     }
   }

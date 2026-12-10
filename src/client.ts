@@ -52,6 +52,7 @@ export class PageIndexClient {
   }
 
   setFolderScope(scope: string | undefined): Promise<void> {
+    this._api.setFolderScope(scope);
     return this.transport.setFolderScope(scope);
   }
 

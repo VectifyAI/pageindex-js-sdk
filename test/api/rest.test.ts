@@ -744,4 +744,23 @@ describe("searchDocuments and the folder scope", () => {
       "f-2",
     ]);
   });
+
+  it("takes a null collectionId from JS as none", async () => {
+    const sent = serve(() => ({ documents: [] }));
+    // biome-ignore lint/suspicious/noExplicitAny: null from JS on purpose
+    await api("f-scope").listDocuments({ collectionId: null as any });
+    expect(sent[0]?.path).toBe("/docs?folder_id=f-scope");
+  });
+
+  it("follows the client's setFolderScope()", async () => {
+    const sent = serve(() => ({ documents: [] }));
+    const client = new PageIndexClient({
+      apiKey: "k",
+      apiUrl: "https://api.test",
+      folderScope: "f-a",
+    });
+    await client.setFolderScope("f-b");
+    await client.api.listDocuments();
+    expect(sent[0]?.path).toBe("/docs?folder_id=f-b");
+  });
 });
