@@ -93,6 +93,10 @@ export class PageIndexApi {
     fileName: string,
     options?: SubmitDocumentOptions,
   ): Promise<SubmitDocumentResponse> {
+    refuseEmptyIds("submitDocument", {
+      folderId: options?.folderId,
+      collectionId: options?.collectionId,
+    });
     const formData = new FormData();
     const blob =
       file instanceof Blob
@@ -422,6 +426,10 @@ export class PageIndexApi {
   async listDocuments(
     options?: ListDocumentsOptions,
   ): Promise<ListDocumentsResponse> {
+    refuseEmptyIds("listDocuments", {
+      folderId: options?.folderId,
+      collectionId: options?.collectionId,
+    });
     const params = new URLSearchParams();
     if (options?.limit !== undefined) {
       params.set("limit", String(options.limit));
@@ -654,6 +662,10 @@ export class PageIndexApi {
   async searchDocuments(
     options: SearchDocumentsOptions,
   ): Promise<SearchDocumentsResponse> {
+    refuseEmptyIds("searchDocuments", {
+      folderId: options.folderId,
+      collectionId: options.collectionId,
+    });
     return this.requestJson<SearchDocumentsResponse>(
       "POST",
       "/docs/search/",
@@ -1116,6 +1128,21 @@ function jobForm(
     formData.append("file", options.file, options.fileName ?? "document.pdf");
   }
   return formData;
+}
+
+/** Rejects an empty ID: the API reads it as none given. */
+function refuseEmptyIds(
+  method: string,
+  ids: Record<string, string | null | undefined>,
+): void {
+  for (const [name, value] of Object.entries(ids)) {
+    if (value === "") {
+      throw new PageIndexError(
+        `${method}: ${name} is empty; pass an ID, or leave it out.`,
+        "INVALID_INPUT",
+      );
+    }
+  }
 }
 
 /** A message the API sent: a string, or an object's `message`. */

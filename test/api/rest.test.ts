@@ -54,34 +54,29 @@ describe("submitDocument", () => {
     expect(sent[0]?.form).toEqual({ folder_id: "f-scope" });
   });
 
-  it("takes an empty folderId or collectionId as none, and keeps the folder scope", async () => {
-    let sent = serve(() => ({ doc_id: "pi-1" }));
-    await api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf", {
-      folderId: "",
-    });
-    await api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf", {
-      collectionId: "",
-    });
-    expect(sent.map((r) => r.form)).toEqual([
-      { folder_id: "f-scope" },
-      { folder_id: "f-scope" },
-    ]);
-
-    sent = serve(() => ({ documents: [], total: 0 }));
-    await api("f-scope").listDocuments({ folderId: "" });
-    await api("f-scope").listDocuments({ collectionId: "" });
-    expect(sent.map((r) => r.path)).toEqual([
-      "/docs?folder_id=f-scope",
-      "/docs?folder_id=f-scope",
-    ]);
-
-    sent = serve(() => ({ results: [] }));
-    await api("f-scope").searchDocuments({ questions: ["q"], folderId: "" });
-    await api("f-scope").searchDocuments({ questions: ["q"], collectionId: "" });
-    expect(sent.map((r) => [r.json?.folder_id, r.json?.collection_id])).toEqual([
-      ["f-scope", undefined],
-      ["f-scope", undefined],
-    ]);
+  it("rejects an empty folderId or collectionId before sending anything", async () => {
+    const sent = serve(() => ({}));
+    const calls = [
+      () =>
+        api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf", {
+          folderId: "",
+        }),
+      () =>
+        api().submitDocument(new Uint8Array([1]), "a.pdf", {
+          collectionId: "",
+        }),
+      () => api("f-scope").listDocuments({ folderId: "" }),
+      () => api().listDocuments({ collectionId: "" }),
+      () => api("f-scope").searchDocuments({ questions: ["q"], folderId: "" }),
+      () => api().searchDocuments({ questions: ["q"], collectionId: "" }),
+    ];
+    for (const call of calls) {
+      await expect(call()).rejects.toMatchObject({
+        code: "INVALID_INPUT",
+        message: expect.stringContaining("is empty"),
+      });
+    }
+    expect(sent).toEqual([]);
   });
 
   it("names the outline the upload builds", async () => {
