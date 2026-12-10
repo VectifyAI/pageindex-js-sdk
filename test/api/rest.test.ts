@@ -7,6 +7,7 @@ import type {
 import { PageIndexClient } from "../../src/client.js";
 import { resolveApiKey } from "../../src/env.js";
 import { PageIndexError } from "../../src/errors.js";
+import { sleep } from "../../src/internal.js";
 import { serve } from "../helpers.js";
 
 vi.mock("../../src/internal.js", async (original) => ({
@@ -51,6 +52,36 @@ describe("submitDocument", () => {
     const sent = serve(() => ({ doc_id: "pi-1" }));
     await api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf");
     expect(sent[0]?.form).toEqual({ folder_id: "f-scope" });
+  });
+
+  it("takes an empty folderId or collectionId as none, and keeps the folder scope", async () => {
+    let sent = serve(() => ({ doc_id: "pi-1" }));
+    await api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf", {
+      folderId: "",
+    });
+    await api("f-scope").submitDocument(new Uint8Array([1]), "a.pdf", {
+      collectionId: "",
+    });
+    expect(sent.map((r) => r.form)).toEqual([
+      { folder_id: "f-scope" },
+      { folder_id: "f-scope" },
+    ]);
+
+    sent = serve(() => ({ documents: [], total: 0 }));
+    await api("f-scope").listDocuments({ folderId: "" });
+    await api("f-scope").listDocuments({ collectionId: "" });
+    expect(sent.map((r) => r.path)).toEqual([
+      "/docs?folder_id=f-scope",
+      "/docs?folder_id=f-scope",
+    ]);
+
+    sent = serve(() => ({ results: [] }));
+    await api("f-scope").searchDocuments({ questions: ["q"], folderId: "" });
+    await api("f-scope").searchDocuments({ questions: ["q"], collectionId: "" });
+    expect(sent.map((r) => [r.json?.folder_id, r.json?.collection_id])).toEqual([
+      ["f-scope", undefined],
+      ["f-scope", undefined],
+    ]);
   });
 
   it("names the outline the upload builds", async () => {
@@ -370,6 +401,14 @@ describe("waitDocument", () => {
     );
     // Three polls, each sent three times: the first try and two retries.
     expect(sent).toHaveLength(9);
+  });
+
+  it("never sleeps past its timeout", async () => {
+    const statuses = ["processing", "completed"];
+    serve(() => ({ id: "pi-1", status: statuses.shift() }));
+    vi.mocked(sleep).mockClear();
+    await api().waitDocument("pi-1", { timeout: 500 });
+    expect(vi.mocked(sleep).mock.calls[0]?.[0]).toBeLessThanOrEqual(500);
   });
 
   it("rejects once the timeout has passed", async () => {
@@ -743,5 +782,24 @@ describe("searchDocuments and the folder scope", () => {
       undefined,
       "f-2",
     ]);
+  });
+
+  it("takes a null collectionId from JS as none", async () => {
+    const sent = serve(() => ({ documents: [] }));
+    // biome-ignore lint/suspicious/noExplicitAny: null from JS on purpose
+    await api("f-scope").listDocuments({ collectionId: null as any });
+    expect(sent[0]?.path).toBe("/docs?folder_id=f-scope");
+  });
+
+  it("follows the client's setFolderScope()", async () => {
+    const sent = serve(() => ({ documents: [] }));
+    const client = new PageIndexClient({
+      apiKey: "k",
+      apiUrl: "https://api.test",
+      folderScope: "f-a",
+    });
+    await client.setFolderScope("f-b");
+    await client.api.listDocuments();
+    expect(sent[0]?.path).toBe("/docs?folder_id=f-b");
   });
 });

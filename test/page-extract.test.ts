@@ -187,6 +187,12 @@ describe("PageExtractClient.extract", () => {
     await expect(
       client().extract("pi-1", object, { wait: false }),
     ).rejects.toThrow("not ready");
+    // Ready only at the timeout: no charged job is started.
+    sent = replies(notReady, { status: "completed" });
+    await expect(
+      client().extract("pi-1", object, { timeout: 0 }),
+    ).rejects.toThrow("ready only after the timeout");
+    expect(sent.map((r: SentRequest) => r.method)).toEqual(["POST", "GET"]);
     sent = replies(notReady, { status: "completed" }, notReady);
     const error = await client()
       .extract("pi-1", object)

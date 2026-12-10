@@ -265,6 +265,20 @@ describe("PageSearchClient.search", () => {
     expect(outOfCredits).toBeInstanceOf(PageIndexError);
     expect(outOfCredits.statusCode).toBe(402);
 
+    // Past the account's rate limit part-way: the same.
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [429, { detail: "Rate limit exceeded." }]
+          : pagesFound(request),
+    );
+    const limited = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(limited).toBeInstanceOf(PageIndexError);
+    expect(limited.statusCode).toBe(429);
+
     // No document's pages could be searched.
     serve((request) =>
       request.path === "/docs/search/" ? judged : [503, { detail: "try again" }],
@@ -282,6 +296,75 @@ describe("PageSearchClient.search", () => {
       { question: "q1", documents: [] },
       { question: "q2", documents: [] },
     ]);
+  });
+
+  it("files a document denied as failed, and rejects past the plan's limit or on a network failure part-way", async () => {
+    const judged = documentsFound(
+      [foundDocument("a", 0.9), foundDocument("b", 0.8)],
+      [],
+    );
+
+    serve((request) => {
+      if (request.path === "/docs/search/") return judged;
+      if (request.path.startsWith("/doc/b/")) {
+        throw new TypeError("fetch failed");
+      }
+      return pagesFound(request);
+    });
+    const lost = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(lost).toBeInstanceOf(TypeError);
+
+    // One document the key may not read: that document's failure alone.
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [403, { detail: "Access denied." }]
+          : pagesFound(request),
+    );
+    const denied = await client().search(["q1", "q2"]);
+    expect(denied.failed_documents).toEqual(["x", "b"]);
+
+    serve((request) =>
+      request.path === "/docs/search/"
+        ? judged
+        : request.path.startsWith("/doc/b/")
+          ? [
+              403,
+              {
+                error: {
+                  type: "permission_error",
+                  code: "page_limit_reached",
+                  message: "Page limit reached.",
+                },
+              },
+            ]
+          : pagesFound(request),
+    );
+    const pastLimit = await client()
+      .search(["q1", "q2"])
+      .catch((e) => e);
+    expect(pastLimit.code).toBe("PLAN_REQUIRED");
+  });
+
+  it("takes a null ID from JS as none, and keeps to the folder scope", async () => {
+    const sent = serve(() => documentsFound([], []));
+    const scoped = new PageSearchClient({
+      client: new PageIndexClient({
+        apiKey: "k",
+        apiUrl: "https://api.test",
+        folderScope: "f-scope",
+      }),
+    });
+    // biome-ignore lint/suspicious/noExplicitAny: null from JS on purpose
+    await scoped.search("q1", { document: null } as any);
+    expect(sent[0]?.json).toEqual({
+      questions: ["q1"],
+      folder_id: "f-scope",
+      recursive: false,
+    });
   });
 
   it("refuses options that do not go together, and sends nothing", async () => {
@@ -359,6 +442,20 @@ describe("PageSearchClient", () => {
         wait: false,
       }),
     ).resolves.toEqual({ doc_id: "pi-1", name: "report.pdf" });
+  });
+
+  it("aborts the upload itself with its signal", async () => {
+    const signals: (AbortSignal | null | undefined)[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (_url: string, init?: RequestInit) => {
+        signals.push(init?.signal);
+        return new Response(JSON.stringify({ doc_id: "pi-1" }));
+      }),
+    );
+    const signal = new AbortController().signal;
+    await client().upload(new Uint8Array([1]), { signal, wait: false });
+    expect(signals).toEqual([signal]);
   });
 
   it("works through a PageIndexClient, and refuses a key beside it", () => {
