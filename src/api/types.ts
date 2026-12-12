@@ -452,7 +452,7 @@ export interface ExtractConfiguration {
   /** A JSON Schema whose top is an object or an array. */
   data_schema: Record<string, unknown>;
   tier?: ExtractTier;
-  cite_sources?: boolean;
+  cite_sources?: boolean | "page" | "box";
   /** E.g. `"3-9"`. */
   target_pages?: string;
   system_prompt?: string;
@@ -479,10 +479,15 @@ export interface ExtractJob<T = unknown> {
   extract_result?: T;
   /**
    * Present once completed. With `cite_sources`, `field_metadata` gives the
-   * page of each list item by its JSON Pointer, as `{ "/rows/0": { page: 3 } }`.
+   * page of each value by its JSON Pointer, as `{ "/rows/0/total": { page: 3 } }`;
+   * with `"box"` also its `box`, as fractions of the page from its top left,
+   * the form `pageImage()`'s `box` takes.
    */
   extract_metadata?: {
-    field_metadata?: Record<string, { page?: number }>;
+    field_metadata?: Record<
+      string,
+      { page?: number; box?: [x0: number, y0: number, x1: number, y1: number] }
+    >;
     [key: string]: unknown;
   };
   /** Present once completed. */

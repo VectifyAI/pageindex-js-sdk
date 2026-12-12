@@ -42,8 +42,12 @@ export interface PageExtractOptions {
    * charged for them alone.
    */
   pages?: string | number | [first: number, last: number];
-  /** Give the page each list item is on, under `extract_metadata`. */
-  citeSources?: boolean;
+  /**
+   * `true` or `"page"` gives the page each value was read on, under
+   * `extract_metadata`. `"box"` also gives its box on that page, as in chat
+   * citations; not on the `"max"` tier.
+   */
+  citeSources?: boolean | "page" | "box";
   /** Your own instructions for the extraction. */
   systemPrompt?: string;
   /**
@@ -303,7 +307,7 @@ function configurationOf(
   if (options.pages !== undefined) {
     configuration.target_pages = targetPagesOf(options.pages);
   }
-  if (options.citeSources) configuration.cite_sources = true;
+  if (options.citeSources) configuration.cite_sources = options.citeSources;
   if (options.systemPrompt) configuration.system_prompt = options.systemPrompt;
   return configuration;
 }

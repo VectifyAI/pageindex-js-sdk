@@ -69,7 +69,7 @@ describe("PageExtractClient.extract", () => {
     const job = await client().extract<{ total: number }>(
       { path: samplePath },
       schema,
-      { pages: [3, 9], citeSources: true, systemPrompt: "Totals in USD." },
+      { pages: [3, 9], citeSources: "box", systemPrompt: "Totals in USD." },
     );
 
     expect(job).toEqual(done);
@@ -87,7 +87,7 @@ describe("PageExtractClient.extract", () => {
       data_schema: schema,
       tier: "standard",
       target_pages: "3-9",
-      cite_sources: true,
+      cite_sources: "box",
       system_prompt: "Totals in USD.",
     });
   });
