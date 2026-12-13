@@ -48,6 +48,12 @@ export interface PageExtractOptions {
    * citations; not on the `"max"` tier.
    */
   citeSources?: boolean | "page" | "box";
+  /**
+   * Give each value a `confidence` from 0 to 1, under `extract_metadata`. The
+   * scores rank a job's values for review, the lowest first; they are not
+   * probabilities.
+   */
+  confidenceScores?: boolean;
   /** Your own instructions for the extraction. */
   systemPrompt?: string;
   /**
@@ -308,6 +314,7 @@ function configurationOf(
     configuration.target_pages = targetPagesOf(options.pages);
   }
   if (options.citeSources) configuration.cite_sources = options.citeSources;
+  if (options.confidenceScores) configuration.confidence_scores = true;
   if (options.systemPrompt) configuration.system_prompt = options.systemPrompt;
   return configuration;
 }

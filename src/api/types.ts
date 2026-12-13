@@ -453,6 +453,7 @@ export interface ExtractConfiguration {
   data_schema: Record<string, unknown>;
   tier?: ExtractTier;
   cite_sources?: boolean | "page" | "box";
+  confidence_scores?: boolean;
   /** E.g. `"3-9"`. */
   target_pages?: string;
   system_prompt?: string;
@@ -481,12 +482,17 @@ export interface ExtractJob<T = unknown> {
    * Present once completed. With `cite_sources`, `field_metadata` gives the
    * page of each value by its JSON Pointer, as `{ "/rows/0/total": { page: 3 } }`;
    * with `"box"` also its `box`, as fractions of the page from its top left,
-   * the form `pageImage()`'s `box` takes.
+   * the form `pageImage()`'s `box` takes. With `confidence_scores`, each
+   * value's `confidence`, from 0 to 1.
    */
   extract_metadata?: {
     field_metadata?: Record<
       string,
-      { page?: number; box?: [x0: number, y0: number, x1: number, y1: number] }
+      {
+        page?: number;
+        box?: [x0: number, y0: number, x1: number, y1: number];
+        confidence?: number;
+      }
     >;
     [key: string]: unknown;
   };

@@ -172,6 +172,8 @@ A job can take a minute or more. `extract()` waits up to `timeout`, which is one
 
 With `citeSources: true` (or `"page"`), `extract_metadata.field_metadata` gives the page each value was read on by its JSON Pointer, e.g. `{ "/items/0/total": { page: 3 } }`. `citeSources: "box"` also gives the value's `box` on that page, `[x0, y0, x1, y1]` as fractions of the page from its top left, the form `pageImage()`'s `box` takes; it is not available on the `"max"` tier.
 
+With `confidenceScores: true`, `field_metadata` also gives each value a `confidence` from 0 to 1, e.g. `{ "/items/0/total": { confidence: 0.95 } }`. The scores rank a job's values for review, the lowest first; they are not probabilities.
+
 ## Page Classify (`PageClassifyClient`)
 
 `PageClassifyClient` gives the type of a PDF, or of each of its pages, among the types you name. It has the same methods as the Python SDK's `PageClassifyClient`.
