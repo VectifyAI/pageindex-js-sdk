@@ -70,6 +70,7 @@ describe("PageExtractClient.extract", () => {
       { path: samplePath },
       schema,
       {
+        model: "page-extract-2",
         pages: [3, 9],
         citeSources: "box",
         confidenceScores: true,
@@ -90,7 +91,7 @@ describe("PageExtractClient.extract", () => {
     expect(form).toEqual({});
     expect(JSON.parse(configuration ?? "")).toEqual({
       data_schema: schema,
-      tier: "standard",
+      model: "page-extract-2",
       target_pages: "3-9",
       cite_sources: "box",
       confidence_scores: true,

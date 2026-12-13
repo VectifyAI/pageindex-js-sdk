@@ -170,9 +170,11 @@ A file is sent with the job and read for it alone: it isn't kept as a document, 
 
 A job can take a minute or more. `extract()` waits up to `timeout`, which is one hour by default. If a job fails, is cancelled, or does not end within `timeout`, `extract()` rejects with a `PageIndexError` whose `details.job` holds the job. A job that does not end in time continues in the cloud: read it later with `getExtract(jobId)`.
 
-With `citeSources: true` (or `"page"`), `extract_metadata.field_metadata` gives the page each value was read on by its JSON Pointer, e.g. `{ "/items/0/total": { page: 3 } }`. `citeSources: "box"` also gives the value's `box` on that page, `[x0, y0, x1, y1]` as fractions of the page from its top left, the form `pageImage()`'s `box` takes; it is not available on the `"max"` tier.
+With `citeSources: true` (or `"page"`), `extract_metadata.field_metadata` gives the page each value was read on by its JSON Pointer, e.g. `{ "/items/0/total": { page: 3 } }`. `citeSources: "box"` also gives the value's `box` on that page, `[x0, y0, x1, y1]` as fractions of the page from its top left, the form `pageImage()`'s `box` takes.
 
 With `confidenceScores: true`, `field_metadata` also gives each value a `confidence` from 0 to 1, e.g. `{ "/items/0/total": { confidence: 0.95 } }`. The scores rank a job's values for review, the lowest first; they are not probabilities.
+
+`citeSources: "box"` and `confidenceScores` need `model: "page-extract-2"`, the newer version of Page Extract. It has no tiers, so leave `tier` out with it. Without `model`, a job runs `"page-extract-1"` at its `tier`: `"standard"` (default), `"pro"` or `"max"`.
 
 ## Page Classify (`PageClassifyClient`)
 
