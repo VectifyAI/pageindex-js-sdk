@@ -33,8 +33,8 @@ export type JsonSchema = Record<string, unknown>;
 
 export interface PageExtractOptions {
   /**
-   * `"standard"` (default) or `"max"`, which is more accurate and costs more
-   * a page. Prices: pageindex.ai/docs.
+   * `"standard"` (default), `"pro"` or `"max"`: each is more accurate, and
+   * costs more a page, than the one before it. Prices: pageindex.ai/docs.
    */
   tier?: ExtractTier;
   /**

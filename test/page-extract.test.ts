@@ -127,7 +127,7 @@ describe("PageExtractClient.extract", () => {
     const sent = replies([202, { id: "ext_1", status: "pending" }]);
 
     const job = await client().extract("pi-1", object, {
-      tier: "max",
+      tier: "pro",
       pages: 3,
       wait: false,
     });
@@ -138,7 +138,7 @@ describe("PageExtractClient.extract", () => {
     expect(sent[0]?.form?.doc_id).toBe("pi-1");
     expect(JSON.parse(sent[0]?.form?.configuration ?? "")).toEqual({
       data_schema: object,
-      tier: "max",
+      tier: "pro",
       target_pages: "3",
     });
   });
