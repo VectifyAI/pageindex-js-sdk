@@ -155,12 +155,12 @@ const schema = {
 const job = await extract.extract<{ total: number; currency: string }>(
   { path: './invoice.pdf' },
   schema,
-  { pages: [1, 3], citeSources: true },
+  { model: 'page-extract-2', pages: [1, 3], citeSources: true },
 );
 console.log(job.extract_result?.total);
 
 // From an uploaded document, without waiting for the result
-const pending = await extract.extract('doc-id', schema, { wait: false });
+const pending = await extract.extract('doc-id', schema, { model: 'page-extract-2', wait: false });
 const completed = await extract.waitExtract(pending.id);
 ```
 
