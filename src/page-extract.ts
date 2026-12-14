@@ -3,6 +3,7 @@ import type {
   DeleteExtractResponse,
   ExtractConfiguration,
   ExtractJob,
+  ExtractModel,
   ExtractTier,
   JobSource,
   ListExtractsOptions,
@@ -33,8 +34,14 @@ export type JsonSchema = Record<string, unknown>;
 
 export interface PageExtractOptions {
   /**
-   * `"standard"` (default), `"pro"` or `"max"`: each is more accurate, and
-   * costs more a page, than the one before it. Prices: pageindex.ai/docs.
+   * The version of Page Extract that runs the job: `"page-extract-1"`
+   * (default), which has tiers, or `"page-extract-2"`, which has none.
+   */
+  model?: ExtractModel;
+  /**
+   * `"page-extract-1"`'s tier: `"standard"` (default), `"pro"` or `"max"`.
+   * Each is more accurate, and costs more a page, than the one before it.
+   * Prices: pageindex.ai/docs. Leave it out with `"page-extract-2"`.
    */
   tier?: ExtractTier;
   /**
@@ -42,8 +49,18 @@ export interface PageExtractOptions {
    * charged for them alone.
    */
   pages?: string | number | [first: number, last: number];
-  /** Give the page each list item is on, under `extract_metadata`. */
-  citeSources?: boolean;
+  /**
+   * `true` or `"page"` gives the page each value was read on, under
+   * `extract_metadata`. `"box"` also gives its box on that page, as in chat
+   * citations; it needs `model: "page-extract-2"`.
+   */
+  citeSources?: boolean | "page" | "box";
+  /**
+   * Give each value a `confidence` from 0 to 1, under `extract_metadata`. The
+   * scores rank a job's values for review, the lowest first; they are not
+   * probabilities. It needs `model: "page-extract-2"`.
+   */
+  confidenceScores?: boolean;
   /** Your own instructions for the extraction. */
   systemPrompt?: string;
   /**
@@ -296,14 +313,15 @@ function configurationOf(
       "INVALID_INPUT",
     );
   }
-  const configuration: ExtractConfiguration = {
-    data_schema: schema,
-    tier: options.tier ?? "standard",
-  };
+  // The API takes what is left out as page-extract-1 at its standard tier.
+  const configuration: ExtractConfiguration = { data_schema: schema };
+  if (options.model) configuration.model = options.model;
+  if (options.tier) configuration.tier = options.tier;
   if (options.pages !== undefined) {
     configuration.target_pages = targetPagesOf(options.pages);
   }
-  if (options.citeSources) configuration.cite_sources = true;
+  if (options.citeSources) configuration.cite_sources = options.citeSources;
+  if (options.confidenceScores) configuration.confidence_scores = true;
   if (options.systemPrompt) configuration.system_prompt = options.systemPrompt;
   return configuration;
 }
