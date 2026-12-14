@@ -1,3 +1,10 @@
+# [0.18.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.2...v0.18.0) (2026-12-14)
+
+
+### Features
+
+* extract() takes model, citeSources "page" or "box" and confidenceScores: the version that runs the job, each value's box and a 0–1 confidence ([#30](https://github.com/VectifyAI/pageindex-js-sdk/issues/30)) ([75a5f07](https://github.com/VectifyAI/pageindex-js-sdk/commit/75a5f0712b78569cea3be5c5e5669c5845d57415))
+
 ## [0.17.2](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.1...v0.17.2) (2026-12-10)
 
 
