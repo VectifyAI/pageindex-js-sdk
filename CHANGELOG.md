@@ -1,3 +1,10 @@
+## [0.18.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.18.0...v0.18.1) (2026-12-15)
+
+
+### Bug Fixes
+
+* extract()'s docs say a job without model runs on page-extract-2, as the API now does, and that tier needs page-extract-1 ([#32](https://github.com/VectifyAI/pageindex-js-sdk/issues/32)) ([069c51c](https://github.com/VectifyAI/pageindex-js-sdk/commit/069c51cef336f1a3a31aeaeb4f69ec13cde9ce44))
+
 # [0.18.0](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.17.2...v0.18.0) (2026-12-14)
 
 
