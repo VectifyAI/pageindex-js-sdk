@@ -34,14 +34,15 @@ export type JsonSchema = Record<string, unknown>;
 
 export interface PageExtractOptions {
   /**
-   * The version of Page Extract that runs the job: `"page-extract-1"`
-   * (default), which has tiers, or `"page-extract-2"`, which has none.
+   * The version of Page Extract that runs the job: `"page-extract-2"`
+   * (default), the most accurate, which has no tiers, or `"page-extract-1"`,
+   * which has.
    */
   model?: ExtractModel;
   /**
-   * `"page-extract-1"`'s tier: `"standard"` (default), `"pro"` or `"max"`.
+   * `"page-extract-1"`'s tier: `"standard"` (its default), `"pro"` or `"max"`.
    * Each is more accurate, and costs more a page, than the one before it.
-   * Prices: pageindex.ai/docs. Leave it out with `"page-extract-2"`.
+   * Prices: pageindex.ai/docs. It needs `model: "page-extract-1"`.
    */
   tier?: ExtractTier;
   /**
@@ -52,13 +53,13 @@ export interface PageExtractOptions {
   /**
    * `true` or `"page"` gives the page each value was read on, under
    * `extract_metadata`. `"box"` also gives its box on that page, as in chat
-   * citations; it needs `model: "page-extract-2"`.
+   * citations; it needs page-extract-2, the default.
    */
   citeSources?: boolean | "page" | "box";
   /**
    * Give each value a `confidence` from 0 to 1, under `extract_metadata`. The
    * scores rank a job's values for review, the lowest first; they are not
-   * probabilities. It needs `model: "page-extract-2"`.
+   * probabilities. It needs page-extract-2, the default.
    */
   confidenceScores?: boolean;
   /** Your own instructions for the extraction. */
@@ -313,7 +314,7 @@ function configurationOf(
       "INVALID_INPUT",
     );
   }
-  // The API takes what is left out as page-extract-1 at its standard tier.
+  // The API runs a job that names no model on page-extract-2.
   const configuration: ExtractConfiguration = { data_schema: schema };
   if (options.model) configuration.model = options.model;
   if (options.tier) configuration.tier = options.tier;
