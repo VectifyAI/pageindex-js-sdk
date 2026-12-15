@@ -174,7 +174,7 @@ With `citeSources: true` (or `"page"`), `extract_metadata.field_metadata` gives 
 
 With `confidenceScores: true`, `field_metadata` also gives each value a `confidence` from 0 to 1, e.g. `{ "/items/0/total": { confidence: 0.95 } }`. The scores rank a job's values for review, the lowest first; they are not probabilities.
 
-`citeSources: "box"` and `confidenceScores` need `model: "page-extract-2"`, the newer version of Page Extract. It has no tiers, so leave `tier` out with it. Without `model`, a job runs `"page-extract-1"` at its `tier`: `"standard"` (default), `"pro"` or `"max"`.
+`citeSources: "box"` and `confidenceScores` need `"page-extract-2"`, the newer version of Page Extract and the default. It has no tiers. With `model: "page-extract-1"`, a job runs at its `tier`: `"standard"` (default), `"pro"` or `"max"`.
 
 ## Page Classify (`PageClassifyClient`)
 
