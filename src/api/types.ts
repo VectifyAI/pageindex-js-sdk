@@ -449,7 +449,10 @@ export interface SearchDocumentsResponse {
 export type ExtractTier = "standard" | "pro" | "max";
 
 /** The version of Page Extract that runs a job. */
-export type ExtractModel = "page-extract-1" | "page-extract-2";
+export type ExtractModel =
+  | "page-extract-1"
+  | "page-extract-2"
+  | "page-extract-2-pro";
 
 export interface ExtractConfiguration {
   /** A JSON Schema whose top is an object or an array. */

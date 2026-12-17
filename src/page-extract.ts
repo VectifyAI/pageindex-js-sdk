@@ -35,8 +35,9 @@ export type JsonSchema = Record<string, unknown>;
 export interface PageExtractOptions {
   /**
    * The version of Page Extract that runs the job: `"page-extract-2"`
-   * (default), the most accurate, which has no tiers, or `"page-extract-1"`,
-   * which has.
+   * (default), for most documents; `"page-extract-2-pro"`, stronger, for the
+   * hardest documents, at a higher price; or `"page-extract-1"`, which has
+   * tiers.
    */
   model?: ExtractModel;
   /**
@@ -53,13 +54,13 @@ export interface PageExtractOptions {
   /**
    * `true` or `"page"` gives the page each value was read on, under
    * `extract_metadata`. `"box"` also gives its box on that page, as in chat
-   * citations; it needs page-extract-2, the default.
+   * citations; page-extract-1 does not take it.
    */
   citeSources?: boolean | "page" | "box";
   /**
    * Give each value a `confidence` from 0 to 1, under `extract_metadata`. The
    * scores rank a job's values for review, the lowest first; they are not
-   * probabilities. It needs page-extract-2, the default.
+   * probabilities. page-extract-1 does not take it.
    */
   confidenceScores?: boolean;
   /** Your own instructions for the extraction. */
