@@ -1,3 +1,10 @@
+## [0.18.2](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.18.1...v0.18.2) (2026-12-17)
+
+
+### Bug Fixes
+
+* extract()'s model type takes "page-extract-2-pro", a stronger Page Extract 2 for the hardest documents ([#34](https://github.com/VectifyAI/pageindex-js-sdk/issues/34)) ([78f7cb1](https://github.com/VectifyAI/pageindex-js-sdk/commit/78f7cb16a2944ed8f0f6b88a7f39e9869f2383c1))
+
 ## [0.18.1](https://github.com/VectifyAI/pageindex-js-sdk/compare/v0.18.0...v0.18.1) (2026-12-15)
 
 
