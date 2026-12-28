@@ -55,6 +55,8 @@ const client = new PageIndexClient({
 
 If you do not pass `apiKey`, the client reads `PAGEINDEX_API_KEY`. If that variable is not set, it reads `PAGEINDEX_SEARCH_API_KEY`, then `PAGEINDEX_EXTRACT_API_KEY`.
 
+For a custom `apiUrl`, page images and cropped regions require a server that supports `GET /doc/{doc_id}/images` and `GET /doc/{doc_id}/images/region`. Upgrade a server that only supports the previous image paths before upgrading the SDK.
+
 ## REST API (`client.api`)
 
 | Method                                     | Description                                     |
