@@ -476,12 +476,13 @@ export class PageIndexApi {
     page: number,
     signal?: AbortSignal,
   ): Promise<string> {
-    const { images } = await this.request<{
-      images: { page: number; url: string | null }[];
-    }>(
-      `/doc/s3/${encodeURIComponent(docId)}/images?start=${page}&end=${page}`,
-      { signal },
+    const response = await this.pageImageRequest(
+      `${encodeURIComponent(docId)}/images?start=${page}&end=${page}`,
+      signal,
     );
+    const { images } = await this.handleResponse<{
+      images: { page: number; url: string | null }[];
+    }>(response);
     const url = images.find((image) => image.page === page)?.url;
     // The server gives a page no URL when signing it failed, which is transient.
     if (!url) {
@@ -528,9 +529,9 @@ export class PageIndexApi {
           await fetchWithRetry(await this.pageImageUrl(docId, page, signal), {
             signal,
           })
-        : await fetchWithRetry(
-            `${this.baseUrl}/doc/s3/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: corners.join(",") })}`,
-            { headers: { api_key: this.apiKey }, signal },
+        : await this.pageImageRequest(
+            `${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: corners.join(",") })}`,
+            signal,
           );
     if (!response.ok) await this.handleResponse(response);
     return new Uint8Array(await response.arrayBuffer());
@@ -895,6 +896,22 @@ export class PageIndexApi {
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(params),
     });
+  }
+
+  private async pageImageRequest(path: string, signal?: AbortSignal) {
+    const init = { headers: { api_key: this.apiKey }, signal };
+    const response = await fetchWithRetry(`${this.baseUrl}/doc/${path}`, init);
+    if (response.status === 404) {
+      // Older servers lack the route. A missing document has its own detail.
+      const body = (await response
+        .clone()
+        .json()
+        .catch(() => null)) as { detail?: string } | null;
+      if (body?.detail === "Not Found") {
+        return fetchWithRetry(`${this.baseUrl}/doc/s3/${path}`, init);
+      }
+    }
+    return response;
   }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {

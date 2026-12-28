@@ -584,7 +584,7 @@ describe("pageImage", () => {
     expect(image).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
     expect(sent).toEqual([
       {
-        url: "https://api.test/doc/s3/pi-1/images?start=3&end=3",
+        url: "https://api.test/doc/pi-1/images?start=3&end=3",
         headers: { api_key: "k" },
       },
       { url: "https://bucket.test/page-3.jpg", headers: undefined },
@@ -618,9 +618,32 @@ describe("pageImage", () => {
       "https://bucket.test/page-3.jpg",
     );
     expect(sent.map((r) => r.path)).toEqual([
-      "/doc/s3/pi%2F1/images?start=3&end=3",
-      "/doc/s3/pi%2F1/images?start=3&end=3",
+      "/doc/pi%2F1/images?start=3&end=3",
+      "/doc/pi%2F1/images?start=3&end=3",
     ]);
+  });
+
+  it("reads images on older servers without retrying a missing document", async () => {
+    const link = "https://bucket.test/page.jpg";
+    const sent = serve(({ path }) => {
+      if (path === "/doc/s3/pi%2F1/images?start=3&end=3") {
+        return { images: [{ page: 3, url: link }] };
+      }
+      if (path.startsWith("/doc/s3/pi%2F1/images/region?")) return "crop";
+      return [404, { detail: "Not Found" }];
+    });
+    expect(await api().pageImageUrl("pi/1", 3)).toBe(link);
+    await api().pageImage("pi/1", 3, { box: [0, 0, 1, 1] });
+    expect(sent.at(-1)?.path).toBe(
+      "/doc/s3/pi%2F1/images/region?page=3&box=0%2C0%2C1%2C1",
+    );
+
+    const missing = serve(() => [404, { detail: "Document not found." }]);
+    await expect(api().pageImageUrl("missing", 3)).rejects.toMatchObject({
+      message: "Document not found.",
+      statusCode: 404,
+    });
+    expect(missing).toHaveLength(1);
   });
 
   it("renders a box of the page with the API key, and passes on a 422", async () => {
@@ -640,7 +663,7 @@ describe("pageImage", () => {
     expect(crop).toEqual(new Uint8Array([0xff, 0xd8]));
     expect(sent).toHaveLength(1);
     const url = new URL(sent[0]?.url ?? "");
-    expect(url.pathname).toBe("/doc/s3/pi-1/images/region");
+    expect(url.pathname).toBe("/doc/pi-1/images/region");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       page: "12",
       box: "0.1,0.4,0.9,0.7",
