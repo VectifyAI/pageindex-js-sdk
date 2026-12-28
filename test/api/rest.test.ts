@@ -584,7 +584,7 @@ describe("pageImage", () => {
     expect(image).toEqual(new Uint8Array([0xff, 0xd8, 0xff]));
     expect(sent).toEqual([
       {
-        url: "https://api.test/doc/s3/pi-1/images?start=3&end=3",
+        url: "https://api.test/doc/pi-1/images?start=3&end=3",
         headers: { api_key: "k" },
       },
       { url: "https://bucket.test/page-3.jpg", headers: undefined },
@@ -618,8 +618,8 @@ describe("pageImage", () => {
       "https://bucket.test/page-3.jpg",
     );
     expect(sent.map((r) => r.path)).toEqual([
-      "/doc/s3/pi%2F1/images?start=3&end=3",
-      "/doc/s3/pi%2F1/images?start=3&end=3",
+      "/doc/pi%2F1/images?start=3&end=3",
+      "/doc/pi%2F1/images?start=3&end=3",
     ]);
   });
 
@@ -640,7 +640,7 @@ describe("pageImage", () => {
     expect(crop).toEqual(new Uint8Array([0xff, 0xd8]));
     expect(sent).toHaveLength(1);
     const url = new URL(sent[0]?.url ?? "");
-    expect(url.pathname).toBe("/doc/s3/pi-1/images/region");
+    expect(url.pathname).toBe("/doc/pi-1/images/region");
     expect(Object.fromEntries(url.searchParams)).toEqual({
       page: "12",
       box: "0.1,0.4,0.9,0.7",
@@ -660,6 +660,21 @@ describe("pageImage", () => {
       .catch((e) => e);
     expect(error.statusCode).toBe(422);
     expect(error.message).toBe("box must be four numbers from 0 to 1.");
+  });
+
+  it("passes on a 404 from either image endpoint, without trying another route", async () => {
+    const sent = serve(() => [404, { detail: "Document not found." }]);
+    await expect(api().pageImageUrl("pi-1", 3)).rejects.toMatchObject({
+      statusCode: 404,
+      code: "NOT_FOUND",
+    });
+    await expect(
+      api().pageImage("pi-1", 3, { box: [0.1, 0.4, 0.9, 0.7] }),
+    ).rejects.toMatchObject({ statusCode: 404, code: "NOT_FOUND" });
+    expect(sent.map(({ method, path }) => [method, path])).toEqual([
+      ["GET", "/doc/pi-1/images?start=3&end=3"],
+      ["GET", "/doc/pi-1/images/region?page=3&box=0.1%2C0.4%2C0.9%2C0.7"],
+    ]);
   });
 
   it("still takes a signal in place of the options", async () => {

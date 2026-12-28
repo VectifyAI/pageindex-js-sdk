@@ -478,10 +478,9 @@ export class PageIndexApi {
   ): Promise<string> {
     const { images } = await this.request<{
       images: { page: number; url: string | null }[];
-    }>(
-      `/doc/s3/${encodeURIComponent(docId)}/images?start=${page}&end=${page}`,
-      { signal },
-    );
+    }>(`/doc/${encodeURIComponent(docId)}/images?start=${page}&end=${page}`, {
+      signal,
+    });
     const url = images.find((image) => image.page === page)?.url;
     // The server gives a page no URL when signing it failed, which is transient.
     if (!url) {
@@ -529,7 +528,7 @@ export class PageIndexApi {
             signal,
           })
         : await fetchWithRetry(
-            `${this.baseUrl}/doc/s3/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: corners.join(",") })}`,
+            `${this.baseUrl}/doc/${encodeURIComponent(docId)}/images/region?${new URLSearchParams({ page: String(page), box: corners.join(",") })}`,
             { headers: { api_key: this.apiKey }, signal },
           );
     if (!response.ok) await this.handleResponse(response);
